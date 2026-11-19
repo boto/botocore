@@ -799,6 +799,7 @@ class _ResilientRefreshableCredentials(RefreshableCredentials):
     ):
         self._invalidate_provider_cache = invalidate_provider_cache
         self._bypass_provider_cache = bypass_provider_cache
+        self._invalidated_access_key = None
         self._refresh_blocked_until = None
         self._cached_nonrecoverable_error = None
         self._cached_nonrecoverable_error_expires_at = None
@@ -920,6 +921,16 @@ class _ResilientRefreshableCredentials(RefreshableCredentials):
         if validation_error is not None:
             self._handle_invalid_refresh_response(validation_error)
             return
+        if (
+            self._invalidated_access_key is not None
+            and credential_data['access_key'] == self._invalidated_access_key
+        ):
+            # The source returned the credentials the service rejected.
+            self._handle_invalid_refresh_response(
+                "Credential source returned the rejected credentials"
+            )
+            return
+        self._invalidated_access_key = None
         try:
             self._set_from_validated_data(credential_data)
             self._publish_refresh()
@@ -1011,6 +1022,7 @@ class _ResilientRefreshableCredentials(RefreshableCredentials):
             if self._access_key != access_key:
                 return
             self._expiry_time = self._time_fetcher()
+            self._invalidated_access_key = access_key
             if self._invalidate_provider_cache is not None:
                 # If provider-cache invalidation fails, these credentials
                 # remain marked stale and eligible for refresh.
