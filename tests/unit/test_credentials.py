@@ -6101,6 +6101,34 @@ class TestInvalidate:
         assert frozen.access_key == 'NEW-ACCESS'
         assert refresher.call_count == 2
 
+    def test_invalidate_caps_long_refresh_backoff(self, mock_time):
+        issued_at = mock_time()
+        refresher = mock.Mock(
+            side_effect=[
+                Exception("source down"),
+                _valid_metadata(mock_time),
+            ]
+        )
+        creds = _create_resilient_credentials(
+            mock_time, refresher=refresher, expires_in=timedelta(minutes=59)
+        )
+        creds._advisory_refresh_timeout = 60 * 60
+        with mock.patch('random.uniform', side_effect=[600, 75]):
+            creds.get_frozen_credentials()
+            assert creds._refresh_blocked_until == issued_at + timedelta(
+                seconds=600
+            )
+            creds._invalidate('ORIGINAL-ACCESS')
+
+        assert creds._refresh_blocked_until == issued_at + timedelta(
+            seconds=75
+        )
+        mock_time.return_value = issued_at + timedelta(seconds=76)
+        frozen = creds.get_frozen_credentials()
+
+        assert frozen.access_key == 'NEW-ACCESS'
+        assert refresher.call_count == 2
+
     def test_refresh_returning_rejected_key_enters_backoff(self, mock_time):
         issued_at = mock_time()
         refresher = mock.Mock(

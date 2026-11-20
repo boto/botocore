@@ -863,6 +863,18 @@ class _ResilientRefreshableCredentials(RefreshableCredentials):
             backoff,
         )
 
+    def _cap_refresh_backoff(self, now):
+        # Invalidation may leave a backoff calculated from the credentials'
+        # previous lifetime. Cap it now that the credentials are expired.
+        blocked_until = self._refresh_blocked_until
+        if blocked_until is None:
+            return
+        if total_seconds(blocked_until - now) > 90:
+            backoff = random.uniform(60, 90)
+            self._refresh_blocked_until = now + datetime.timedelta(
+                seconds=backoff
+            )
+
     def _refresh(self):
         # Avoid acquiring the refresh lock when credentials are still usable.
         if not self.refresh_needed():
@@ -1021,8 +1033,10 @@ class _ResilientRefreshableCredentials(RefreshableCredentials):
         try:
             if self._access_key != access_key:
                 return
-            self._expiry_time = self._time_fetcher()
+            now = self._time_fetcher()
+            self._expiry_time = now
             self._invalidated_access_key = access_key
+            self._cap_refresh_backoff(now)
             if self._invalidate_provider_cache is not None:
                 # If provider-cache invalidation fails, these credentials
                 # remain marked stale and eligible for refresh.
