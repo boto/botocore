@@ -1026,9 +1026,13 @@ class _ResilientRefreshableCredentials(RefreshableCredentials):
     def _invalidate(self, access_key):
         if access_key is None:
             return
-        # If the lock is already held, a refresh or another invalidation is
-        # already in progress, so skip invalidation rather than blocking.
         if not self._refresh_lock.acquire(False):
+            # If the lock is held, a refresh or another invalidation may be in
+            # progress. Don't block, but record the rejected key so an in-flight
+            # refresh can detect if it returns the same credentials.
+            if self._access_key == access_key:
+                self._invalidated_access_key = access_key
+                self._invalidate_cached_provider_credentials(access_key)
             return
         try:
             if self._access_key != access_key:
@@ -1037,19 +1041,23 @@ class _ResilientRefreshableCredentials(RefreshableCredentials):
             self._expiry_time = now
             self._invalidated_access_key = access_key
             self._cap_refresh_backoff(now)
-            if self._invalidate_provider_cache is not None:
-                # If provider-cache invalidation fails, these credentials
-                # remain marked stale and eligible for refresh.
-                try:
-                    self._invalidate_provider_cache(access_key)
-                except Exception:
-                    logger.debug(
-                        "Failed to invalidate provider cache during credential "
-                        "invalidation.",
-                        exc_info=True,
-                    )
+            self._invalidate_cached_provider_credentials(access_key)
         finally:
             self._refresh_lock.release()
+
+    def _invalidate_cached_provider_credentials(self, access_key):
+        if self._invalidate_provider_cache is None:
+            return
+        # If provider-cache invalidation fails, these credentials
+        # remain marked stale and eligible for refresh.
+        try:
+            self._invalidate_provider_cache(access_key)
+        except Exception:
+            logger.debug(
+                "Failed to invalidate provider cache during credential "
+                "invalidation.",
+                exc_info=True,
+            )
 
 
 class _DeferredResilientRefreshableCredentials(

@@ -6157,7 +6157,7 @@ class TestInvalidate:
         assert frozen.access_key == 'NEW-ACCESS'
         assert refresher.call_count == 2
 
-    def test_refresh_lock_held_skips_invalidation(self, mock_time):
+    def test_refresh_lock_held_records_rejected_key(self, mock_time):
         refresher = mock.Mock(return_value=_valid_metadata(mock_time))
         invalidate_provider_cache = mock.Mock()
         creds = _create_resilient_credentials(
@@ -6177,7 +6177,30 @@ class TestInvalidate:
 
         assert frozen.access_key == 'ORIGINAL-ACCESS'
         assert refresher.call_count == 0
-        invalidate_provider_cache.assert_not_called()
+        assert creds._invalidated_access_key == 'ORIGINAL-ACCESS'
+        invalidate_provider_cache.assert_called_once_with('ORIGINAL-ACCESS')
+
+    def test_invalidate_during_refresh_rejects_same_key(self, mock_time):
+        refresh_started = threading.Event()
+        invalidated = threading.Event()
+
+        def refresher():
+            refresh_started.set()
+            assert invalidated.wait(5)
+            return _valid_metadata(mock_time, access_key='ORIGINAL-ACCESS')
+
+        creds = _create_resilient_credentials(
+            mock_time, refresher=refresher, expires_in=timedelta(minutes=3)
+        )
+        refreshing = threading.Thread(target=creds.get_frozen_credentials)
+        refreshing.start()
+        assert refresh_started.wait(5)
+        creds._invalidate('ORIGINAL-ACCESS')
+        invalidated.set()
+        refreshing.join(5)
+
+        assert creds._in_refresh_backoff()
+        assert creds._expiry_time == mock_time() + timedelta(minutes=3)
 
 
 class TestProviderCacheInvalidation:
