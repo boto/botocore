@@ -5099,8 +5099,9 @@ def test_login_refresh_request_targets_sign_in_region(tmp_path):
         session.register('before-send.signin.CreateOAuth2Token', before_send)
         creds = session.get_credentials()
         assert creds.method == 'login'
-        with pytest.raises(_CapturedLoginRefresh):
-            creds.get_frozen_credentials()
+        # The refresh error is recoverable, so the cached credentials are kept.
+        frozen = creds.get_frozen_credentials()
+        assert frozen.access_key == 'old-akid'
 
     url = captured['url']
     host = urlsplit(url).hostname
