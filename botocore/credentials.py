@@ -863,6 +863,17 @@ class _ResilientRefreshableCredentials(RefreshableCredentials):
             backoff,
         )
 
+    def _apply_pending_invalidation(self):
+        # Invalidation only records the rejected key while a refresh holds
+        # the lock. If that refresh fails, expire the credentials so the
+        # backoff is calculated as if they have no lifetime left.
+        now = self._time_fetcher()
+        if (
+            self._invalidated_access_key == self._access_key
+            and self._expiry_time > now
+        ):
+            self._expiry_time = now
+
     def _cap_refresh_backoff(self, now):
         # Invalidation may leave a backoff calculated from the credentials'
         # previous lifetime. Cap it now that the credentials are expired.
@@ -1005,9 +1016,11 @@ class _ResilientRefreshableCredentials(RefreshableCredentials):
         if self._is_nonrecoverable_refresh_error(error):
             self._cache_nonrecoverable_error(error)
             raise error
+        self._apply_pending_invalidation()
         self._enter_refresh_backoff(error)
 
     def _handle_invalid_refresh_response(self, error):
+        self._apply_pending_invalidation()
         self._enter_refresh_backoff(error)
 
     def _is_nonrecoverable_refresh_error(self, error):

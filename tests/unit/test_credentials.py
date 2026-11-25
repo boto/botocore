@@ -6201,7 +6201,37 @@ class TestInvalidate:
         refreshing.join(5)
 
         assert creds._in_refresh_backoff()
-        assert creds._expiry_time == mock_time() + timedelta(minutes=3)
+        assert creds._expiry_time == mock_time()
+        assert creds._refresh_blocked_until <= mock_time() + timedelta(
+            seconds=90
+        )
+
+    def test_invalidate_during_failed_refresh_expires_credentials(
+        self, mock_time
+    ):
+        refresh_started = threading.Event()
+        invalidated = threading.Event()
+
+        def refresher():
+            refresh_started.set()
+            assert invalidated.wait(5)
+            raise Exception("source down")
+
+        creds = _create_resilient_credentials(
+            mock_time, refresher=refresher, expires_in=timedelta(minutes=59)
+        )
+        creds._advisory_refresh_timeout = 60 * 60
+        refreshing = threading.Thread(target=creds.get_frozen_credentials)
+        refreshing.start()
+        assert refresh_started.wait(5)
+        creds._invalidate('ORIGINAL-ACCESS')
+        invalidated.set()
+        refreshing.join(5)
+
+        assert creds._expiry_time == mock_time()
+        assert creds._refresh_blocked_until <= mock_time() + timedelta(
+            seconds=90
+        )
 
 
 class TestProviderCacheInvalidation:
