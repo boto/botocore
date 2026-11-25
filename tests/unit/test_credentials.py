@@ -6662,6 +6662,8 @@ class CredentialRefreshLifecycleHarness:
             return self._fresh_credentials_response
         if response_type == 'staleCredentials':
             return self._stale_credentials_response
+        if response_type == 'sameCredentials':
+            return self._same_credentials_response
         if response_type == 'error':
             return self._recoverable_error_response
         if response_type == 'nonRecoverableError':
@@ -6686,6 +6688,17 @@ class CredentialRefreshLifecycleHarness:
             'secret_key': 'STALE-SECRET',
             'token': 'STALE-TOKEN',
             'expiry_time': self._clock().isoformat(),
+        }
+
+    def _same_credentials_response(self):
+        expiry_time = self._clock() + timedelta(
+            seconds=self._next_lifetime_seconds
+        )
+        return {
+            'access_key': self._current_access_key(),
+            'secret_key': 'SAME-SECRET',
+            'token': 'SAME-TOKEN',
+            'expiry_time': expiry_time.isoformat(),
         }
 
     def _recoverable_error_response(self):
