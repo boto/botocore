@@ -5756,6 +5756,14 @@ class TestDeferredResilientRefreshableCredentials:
         )
 
 
+_SSO_EXPIRED_TOKEN_ERRORS = [
+    TokenRetrievalError(
+        provider='sso', error_msg='Token has expired and refresh failed'
+    ),
+    credentials._ExpiredLegacySSOTokenError(),
+]
+
+
 class TestNonRecoverableRefresh:
     @pytest.fixture
     def patched_jitter(self):
@@ -5917,19 +5925,13 @@ class TestNonRecoverableRefresh:
         assert frozen.access_key == 'ORIGINAL-ACCESS'
         assert refresher.call_count == 1
 
-    def test_sso_expired_token_refresh_failure_is_nonrecoverable(
-        self, mock_time, patched_jitter
+    @pytest.mark.parametrize('error', _SSO_EXPIRED_TOKEN_ERRORS)
+    def test_sso_expired_token_is_recoverable_while_credentials_valid(
+        self, mock_time, error
     ):
-        # The SSO token provider raises this when the cached token has expired
-        # and CreateToken did not produce a new one. Only a new login fixes
-        # that, so it must reach the caller rather than being absorbed by
-        # static stability.
-        refresher = mock.Mock(
-            side_effect=TokenRetrievalError(
-                provider='sso',
-                error_msg='Token has expired and refresh failed',
-            )
-        )
+        # The SSO token has expired and could not be refreshed. While the
+        # cached role credentials are still valid, keep using them and back off.
+        refresher = mock.Mock(side_effect=error)
         creds = _create_resilient_credentials(
             mock_time,
             refresher=refresher,
@@ -5937,13 +5939,43 @@ class TestNonRecoverableRefresh:
             method='sso',
         )
 
-        with pytest.raises(TokenRetrievalError):
+        assert creds.get_frozen_credentials().access_key == 'ORIGINAL-ACCESS'
+        assert creds.get_frozen_credentials().access_key == 'ORIGINAL-ACCESS'
+        assert refresher.call_count == 1
+
+    @pytest.mark.parametrize('error', _SSO_EXPIRED_TOKEN_ERRORS)
+    def test_sso_expired_token_is_nonrecoverable_once_credentials_expire(
+        self, mock_time, patched_jitter, error
+    ):
+        # Once the cached role credentials have expired, only a new login
+        # fixes it, so the error must reach the caller.
+        refresher = mock.Mock(side_effect=error)
+        creds = _create_resilient_credentials(
+            mock_time,
+            refresher=refresher,
+            expires_in=timedelta(seconds=-1),
+            method='sso',
+        )
+
+        with pytest.raises(type(error)):
             creds.get_frozen_credentials()
 
-        with pytest.raises(TokenRetrievalError):
+        with pytest.raises(type(error)):
             creds.get_frozen_credentials()
 
         assert refresher.call_count == 1
+
+    @pytest.mark.parametrize('error', _SSO_EXPIRED_TOKEN_ERRORS)
+    def test_sso_expired_token_is_nonrecoverable_without_cached_credentials(
+        self, mock_time, error
+    ):
+        refresher = mock.Mock(side_effect=error)
+        creds = _create_deferred_resilient_credentials(
+            mock_time, refresher, method='sso'
+        )
+
+        with pytest.raises(type(error)):
+            creds.get_frozen_credentials()
 
     def test_login_validation_error_raises_original_exception(self, mock_time):
         error = ClientError(
@@ -6296,6 +6328,57 @@ class TestInvalidate:
         assert creds._refresh_blocked_until <= mock_time() + timedelta(
             seconds=90
         )
+
+    @pytest.mark.parametrize('error', _SSO_EXPIRED_TOKEN_ERRORS)
+    def test_sso_expired_token_after_invalidate_is_nonrecoverable(
+        self, mock_time, error
+    ):
+        # The service rejected the cached credentials, so they can't be
+        # used even though they haven't reached their expiration.
+        creds = _create_resilient_credentials(
+            mock_time,
+            refresher=mock.Mock(side_effect=error),
+            method='sso',
+        )
+        creds._invalidate('ORIGINAL-ACCESS')
+
+        with pytest.raises(type(error)):
+            creds.get_frozen_credentials()
+
+    @pytest.mark.parametrize('error', _SSO_EXPIRED_TOKEN_ERRORS)
+    def test_sso_expired_token_after_invalidate_during_refresh_is_nonrecoverable(
+        self, mock_time, error
+    ):
+        refresh_started = threading.Event()
+        invalidated = threading.Event()
+        raised = []
+
+        def refresher():
+            refresh_started.set()
+            assert invalidated.wait(5)
+            raise error
+
+        def get_credentials():
+            try:
+                creds.get_frozen_credentials()
+            except Exception as e:
+                raised.append(e)
+
+        creds = _create_resilient_credentials(
+            mock_time,
+            refresher=refresher,
+            expires_in=timedelta(minutes=59),
+            method='sso',
+        )
+        creds._advisory_refresh_timeout = 60 * 60
+        refreshing = threading.Thread(target=get_credentials)
+        refreshing.start()
+        assert refresh_started.wait(5)
+        creds._invalidate('ORIGINAL-ACCESS')
+        invalidated.set()
+        refreshing.join(5)
+
+        assert raised == [error]
 
 
 class TestProviderCacheInvalidation:

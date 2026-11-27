@@ -54,6 +54,7 @@ from botocore.exceptions import (
     MissingDependencyException,
     PartialCredentialsError,
     RefreshNonRecoverableError,
+    RefreshNonRecoverableWhenCredentialsExpiredError,
     RefreshWithMFAUnsupportedError,
     UnauthorizedSSOTokenError,
     UnknownCredentialError,
@@ -878,11 +879,16 @@ class _ResilientRefreshableCredentials(RefreshableCredentials):
         # the lock. If that refresh fails, expire the credentials so the
         # backoff is calculated as if they have no lifetime left.
         now = self._time_fetcher()
-        if (
-            self._invalidated_access_key == self._access_key
-            and self._expiry_time > now
-        ):
+        if self._credentials_rejected() and self._expiry_time > now:
             self._expiry_time = now
+
+    def _credentials_rejected(self):
+        # Invalidation records the access key of credentials that a service
+        # rejected. It is cleared when a refresh returns new credentials.
+        return (
+            self._access_key is not None
+            and self._invalidated_access_key == self._access_key
+        )
 
     def _cap_refresh_backoff(self, now):
         # Invalidation may leave a backoff calculated from the credentials'
@@ -1034,6 +1040,11 @@ class _ResilientRefreshableCredentials(RefreshableCredentials):
         self._enter_refresh_backoff(error)
 
     def _is_nonrecoverable_refresh_error(self, error):
+        # An exception can carry both markers when it subclasses an exception
+        # that is already non-recoverable. Check the narrower marker first so
+        # RefreshNonRecoverableError doesn't override it.
+        if isinstance(error, RefreshNonRecoverableWhenCredentialsExpiredError):
+            return self._is_expired() or self._credentials_rejected()
         if isinstance(error, RefreshNonRecoverableError):
             return True
         if not isinstance(error, ClientError):
@@ -2708,6 +2719,17 @@ class CredentialResolver:
         return None
 
 
+class _ExpiredLegacySSOTokenError(
+    UnauthorizedSSOTokenError, RefreshNonRecoverableWhenCredentialsExpiredError
+):
+    """The cached SSO token for a legacy SSO profile has expired.
+
+    UnauthorizedSSOTokenError is also raised when the service rejects the
+    token, which stays non-recoverable. This subclass lets an expired token be
+    recoverable while the cached credentials are valid.
+    """
+
+
 class SSOCredentialFetcher(CachedCredentialFetcher):
     _UTC_DATE_FORMAT = '%Y-%m-%dT%H:%M:%SZ'
 
@@ -2784,7 +2806,7 @@ class SSOCredentialFetcher(CachedCredentialFetcher):
             expiration = dateutil.parser.parse(token_dict['expiresAt'])
             remaining = total_seconds(expiration - self._time_fetcher())
             if remaining <= 0:
-                raise UnauthorizedSSOTokenError()
+                raise _ExpiredLegacySSOTokenError()
 
         kwargs = {
             'roleName': self._role_name,
