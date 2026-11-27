@@ -291,6 +291,16 @@ def _parse_if_needed(value):
     return parse(value)
 
 
+def _require_expiration(value, provider, field):
+    # Some sources can return credentials with no expiration, which the
+    # refresh lifecycle needs. Raise an error that names the missing field.
+    if value is None:
+        raise CredentialRetrievalError(
+            provider=provider, error_msg=f'Response did not contain: {field}'
+        )
+    return value
+
+
 def _serialize_if_needed(value, iso=False):
     if isinstance(value, datetime.datetime):
         if iso:
@@ -1594,6 +1604,7 @@ class InstanceMetadataProvider(CredentialProvider):
         metadata = retrieve_credentials()
         if not metadata:
             return None
+        _require_expiration(metadata['expiry_time'], self.METHOD, 'Expiration')
         register_feature_id('CREDENTIALS_IMDS')
         logger.info(
             'Found credentials from IAM Role: %s', metadata['role_name']
@@ -2585,7 +2596,9 @@ class ContainerProvider(CredentialProvider):
                 'access_key': response['AccessKeyId'],
                 'secret_key': response['SecretAccessKey'],
                 'token': response['Token'],
-                'expiry_time': response['Expiration'],
+                'expiry_time': _require_expiration(
+                    response.get('Expiration'), self.METHOD, 'Expiration'
+                ),
                 'account_id': response.get('AccountId'),
             }
 
@@ -2791,7 +2804,11 @@ class SSOCredentialFetcher(CachedCredentialFetcher):
                 'AccessKeyId': credentials['accessKeyId'],
                 'SecretAccessKey': credentials['secretAccessKey'],
                 'SessionToken': credentials['sessionToken'],
-                'Expiration': self._parse_timestamp(credentials['expiration']),
+                'Expiration': self._parse_timestamp(
+                    _require_expiration(
+                        credentials.get('expiration'), 'sso', 'expiration'
+                    )
+                ),
                 'AccountId': self._account_id,
             },
         }

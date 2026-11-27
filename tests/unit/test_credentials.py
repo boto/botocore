@@ -2053,6 +2053,20 @@ class TestInstanceMetadataProvider(BaseEnvVar):
         self.assertIsNone(creds)
         fetcher.retrieve_iam_role_credentials.assert_called_with()
 
+    def test_null_expiration_raises_error_naming_field(self):
+        fetcher = mock.Mock()
+        metadata = self._expired_imds_metadata()
+        metadata['expiry_time'] = None
+        fetcher.retrieve_iam_role_credentials.return_value = metadata
+        provider = credentials.InstanceMetadataProvider(
+            iam_role_fetcher=fetcher
+        )
+        with self.assertRaisesRegex(
+            botocore.exceptions.CredentialRetrievalError,
+            'Response did not contain: Expiration',
+        ):
+            provider.load()
+
     def test_provider_skips_expiration_extension_for_botocore_fetcher(self):
         fetcher = InstanceMetadataFetcher()
         retrieve = mock.patch.object(
@@ -3620,6 +3634,30 @@ class TestContainerProvider(BaseEnvVar):
         self.assertEqual(creds.token, 'token')
         self.assertEqual(creds.method, 'container-role')
 
+    def test_missing_expiration_raises_error_naming_field(self):
+        environ = {
+            'AWS_CONTAINER_CREDENTIALS_RELATIVE_URI': '/latest/credentials?id=foo'
+        }
+        responses = {
+            'absent': {},
+            'null': {'Expiration': None},
+        }
+        for case, expiration in responses.items():
+            with self.subTest(case=case):
+                fetcher = self.create_fetcher()
+                fetcher.retrieve_full_uri.return_value = {
+                    "AccessKeyId": "access_key",
+                    "SecretAccessKey": "secret_key",
+                    "Token": "token",
+                    **expiration,
+                }
+                provider = credentials.ContainerProvider(environ, fetcher)
+                with self.assertRaisesRegex(
+                    botocore.exceptions.CredentialRetrievalError,
+                    'Response did not contain: Expiration',
+                ):
+                    provider.load()
+
     def test_creds_refresh_when_needed(self):
         environ = {
             'AWS_CONTAINER_CREDENTIALS_RELATIVE_URI': '/latest/credentials?id=foo'
@@ -4282,6 +4320,32 @@ class TestSSOCredentialFetcher(unittest.TestCase):
             },
         }
         self.assertEqual(self.cache[cache_key], expected_cached_credentials)
+
+    def test_missing_expiration_raises_error_naming_field(self):
+        responses = {
+            'absent': {},
+            'null': {'expiration': None},
+        }
+        for case, expiration in responses.items():
+            with self.subTest(case=case):
+                response = {
+                    'roleCredentials': {
+                        'accessKeyId': 'foo',
+                        'secretAccessKey': 'bar',
+                        'sessionToken': 'baz',
+                        **expiration,
+                    }
+                }
+                # The stubber rejects a null expiration, so patch the call.
+                with mock.patch.object(
+                    self.sso, 'get_role_credentials', return_value=response
+                ):
+                    with self.assertRaisesRegex(
+                        botocore.exceptions.CredentialRetrievalError,
+                        'Response did not contain: expiration',
+                    ):
+                        self.fetcher.fetch_credentials()
+                self.assertEqual(self.cache, {})
 
     def test_raises_helpful_message_on_unauthorized_exception(self):
         expected_params = {
