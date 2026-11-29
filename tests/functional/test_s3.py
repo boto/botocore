@@ -2286,6 +2286,32 @@ class TestGeneratePresigned(BaseS3OperationTest):
         )
         self.assert_is_v2_presigned_url(url)
 
+    def test_presign_uses_v4_for_get_part_in_us_east_1(self):
+        client = self.session.create_client("s3", "us-east-1")
+        url = client.generate_presigned_url(
+            "get_part",
+            {
+                "Bucket": "mybucket",
+                "Key": "mykey",
+                "UploadId": "my-upload-id",
+                "PartNumber": 1,
+            },
+        )
+        self.assertIn("Algorithm=AWS4-HMAC-SHA256", url)
+
+    def test_presign_uses_v4_for_get_part_in_aws_global(self):
+        client = self.session.create_client("s3", "aws-global")
+        url = client.generate_presigned_url(
+            "get_part",
+            {
+                "Bucket": "mybucket",
+                "Key": "mykey",
+                "UploadId": "my-upload-id",
+                "PartNumber": 1,
+            },
+        )
+        self.assertIn("Algorithm=AWS4-HMAC-SHA256", url)
+
 
 CHECKSUM_TEST_CASES = [
     ("put_bucket_tagging", {"Bucket": "foo", "Tagging": {"TagSet": []}}),
