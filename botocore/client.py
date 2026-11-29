@@ -74,6 +74,8 @@ history_recorder = get_global_history_recorder()
 class ClientCreator:
     """Creates client objects for a service."""
 
+    _SIGV2_PRESIGN_UNSUPPORTED_OPERATIONS = ('GetPart',)
+
     def __init__(
         self,
         loader,
@@ -493,6 +495,10 @@ class ClientCreator:
 
         if signature_version.startswith('v4-s3express'):
             return signature_version
+
+        operation_name = kwargs.get('operation_name')
+        if operation_name in self._SIGV2_PRESIGN_UNSUPPORTED_OPERATIONS:
+            return
 
         for suffix in ['-query', '-presign-post']:
             if signature_version.endswith(suffix):

@@ -138,6 +138,7 @@ class TestSigner(BaseSignerTest):
             region_name='region_name',
             signature_version='v4',
             context=mock.ANY,
+            operation_name='operation_name',
         )
 
     def test_choose_signer_override(self):
@@ -201,6 +202,7 @@ class TestSigner(BaseSignerTest):
             region_name='region_name',
             signature_version='v4-query',
             context=mock.ANY,
+            operation_name='operation_name',
         )
 
     def test_choose_signer_passes_context(self):
@@ -217,6 +219,7 @@ class TestSigner(BaseSignerTest):
             region_name='region_name',
             signature_version='v4',
             context={'foo': 'bar'},
+            operation_name='operation_name',
         )
 
     def test_generate_url_choose_signer_override(self):
@@ -737,6 +740,7 @@ class TestS3PostPresigner(BaseSignerTest):
             region_name='region_name',
             signature_version='s3v4-presign-post',
             context=mock.ANY,
+            operation_name='PutObject',
         )
 
     def test_generate_presigned_post_choose_signer_override(self):
