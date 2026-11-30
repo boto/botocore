@@ -14,7 +14,7 @@ class Clock:
         time.sleep(amount)
 
     def current_time(self):
-        return time.time()
+        return time.monotonic()
 
 
 class TokenBucket:

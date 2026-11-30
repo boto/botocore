@@ -1,0 +1,5 @@
+{
+  "type": "bugfix",
+  "category": "retries",
+  "description": "Prevent the adaptive retry rate limiter from stalling requests when the system clock moves backward (`#3890 <https://github.com/boto/botocore/issues/3890>`__)."
+}
