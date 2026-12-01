@@ -3047,6 +3047,10 @@ class LoginCredentialFetcher:
         'dpopKey',
         'clientId',
     )
+    _MALFORMED_TOKEN_MESSAGE = (
+        'Failed to load access token from token cache, the cached token is '
+        "malformed. Please reauthenticate with 'aws login'."
+    )
 
     def __init__(
         self,
@@ -3081,7 +3085,9 @@ class LoginCredentialFetcher:
             register_feature_ids(self.feature_ids)
         # Reload the token from disk, we need the refresh info
         token = self._load_token(LoginInvalidCachedTokenError)
-        private_key = self._load_private_key(token)
+        private_key = self._load_private_key(
+            token, LoginInvalidCachedTokenError
+        )
 
         # Check if token has already been refreshed and is still valid
         if (
@@ -3170,7 +3176,11 @@ class LoginCredentialFetcher:
         return self._token_to_credentials(token)
 
     def _load_token(self, error_cls=LoginTokenLoadError):
-        token = self._token_loader.load_token(self._session_name)
+        try:
+            token = self._token_loader.load_token(self._session_name)
+        except KeyError:
+            # The cache raises KeyError when the file isn't valid JSON.
+            raise error_cls(error_msg=self._MALFORMED_TOKEN_MESSAGE)
 
         if token is None:
             raise error_cls(
@@ -3179,6 +3189,9 @@ class LoginCredentialFetcher:
                 "'aws login'.",
             )
 
+        if not isinstance(token, dict):
+            raise error_cls(error_msg=self._MALFORMED_TOKEN_MESSAGE)
+
         missing_fields = [
             key for key in self._REQUIRED_TOKEN_FIELDS if key not in token
         ]
@@ -3186,6 +3199,13 @@ class LoginCredentialFetcher:
             raise error_cls(
                 error_msg=f'Failed to load access token from token cache, missing required fields: {", ".join(missing_fields)}.'
             )
+
+        try:
+            # Reading the credentials and their expiration fails on a
+            # malformed token.
+            _parse_if_needed(self._token_to_credentials(token)['expiry_time'])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            raise error_cls(error_msg=self._MALFORMED_TOKEN_MESSAGE)
 
         return token
 
@@ -3200,11 +3220,9 @@ class LoginCredentialFetcher:
         }
 
     @staticmethod
-    def _load_private_key(token):
+    def _load_private_key(token, error_cls=LoginTokenLoadError):
         if 'dpopKey' not in token:
-            raise LoginTokenLoadError(
-                error_msg='Private key not found in cached token.'
-            )
+            raise error_cls(error_msg='Private key not found in cached token.')
 
         # Remove the PEM header and footer lines
         lines = token['dpopKey'].splitlines()
@@ -3221,7 +3239,7 @@ class LoginCredentialFetcher:
         try:
             return EC.new_key_from_der_data(base64.b64decode(contents))
         except ValueError as e:
-            raise LoginTokenLoadError(
+            raise error_cls(
                 error_msg='Unable to load private key from cached token.'
             ) from e
 

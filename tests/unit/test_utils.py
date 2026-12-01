@@ -3650,6 +3650,40 @@ class TestSSOTokenLoader(unittest.TestCase):
         with self.assertRaises(SSOTokenLoadError):
             self.loader(self.start_url)
 
+    def test_malformed_cached_token_raises_load_error(self):
+        malformed = {
+            'not a dict': ['accessToken'],
+            'expiration not a string': {
+                'accessToken': self.access_token,
+                'expiresAt': 123,
+            },
+            'expiration not a timestamp': {
+                'accessToken': self.access_token,
+                'expiresAt': 'soon',
+            },
+        }
+        for case, token in malformed.items():
+            with self.subTest(case=case):
+                self.cache[self.cache_key] = token
+                with self.assertRaises(SSOTokenLoadError):
+                    self.loader(self.start_url)
+
+    def test_cached_token_that_is_not_valid_json_raises_load_error(self):
+        tempdir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tempdir)
+        cache = JSONFileCache(tempdir)
+        with open(os.path.join(tempdir, f'{self.cache_key}.json'), 'w') as f:
+            f.write('{not json')
+        with self.assertRaises(SSOTokenLoadError):
+            SSOTokenLoader(cache=cache)(self.start_url)
+
+    def test_can_load_token_with_datetime_expiration(self):
+        self.cached_token['expiresAt'] = datetime.datetime(
+            2002, 10, 18, tzinfo=tzutc()
+        )
+        self.cache[self.cache_key] = self.cached_token
+        self.assertEqual(self.loader(self.start_url), self.cached_token)
+
     def test_can_save_token(self):
         self.loader.save_token(self.start_url, self.cached_token)
         access_token = self.loader(self.start_url)

@@ -3445,8 +3445,15 @@ class SSOTokenLoader:
             error_msg = f'Token for {name} does not exist'
             raise SSOTokenLoadError(error_msg=error_msg)
 
-        token = self._cache[cache_key]
-        if 'accessToken' not in token or 'expiresAt' not in token:
+        try:
+            # The cache raises KeyError when the file isn't valid JSON. Reading
+            # the fields and parsing the expiration fails on a malformed token.
+            token = self._cache[cache_key]
+            token['accessToken']
+            expires_at = token['expiresAt']
+            if not isinstance(expires_at, datetime.datetime):
+                dateutil.parser.parse(expires_at)
+        except (KeyError, TypeError, ValueError, OverflowError):
             error_msg = f'Token for {start_url} is invalid'
             raise SSOTokenLoadError(error_msg=error_msg)
         return token

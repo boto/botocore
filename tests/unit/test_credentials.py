@@ -4953,7 +4953,13 @@ def test_login_credential_fetcher_access_denied_errors(
         'clientId': 'test-client',
         'refreshToken': 'test-refresh-token',
         'dpopKey': SAMPLE_SIGN_IN_DPOP_PEM,
-        'accessToken': {'expiresAt': '2020-01-01T00:00:00Z'},
+        'accessToken': {
+            'accessKeyId': 'AKIDEXAMPLE',
+            'secretAccessKey': 'secret',
+            'sessionToken': 'session',
+            'accountId': '012345678901',
+            'expiresAt': '2020-01-01T00:00:00Z',
+        },
     }
     token_loader.load_token.return_value = base_token
 
@@ -4973,6 +4979,115 @@ def test_login_credential_fetcher_access_denied_errors(
 
     with pytest.raises(expected_exception):
         fetcher.refresh_credentials()
+
+
+def _valid_login_token():
+    return {
+        'clientId': 'test-client',
+        'refreshToken': 'test-refresh-token',
+        'dpopKey': SAMPLE_SIGN_IN_DPOP_PEM,
+        'accessToken': {
+            'accessKeyId': 'AKIDEXAMPLE',
+            'secretAccessKey': 'secret',
+            'sessionToken': 'session',
+            'accountId': '012345678901',
+            'expiresAt': '2020-01-01T00:00:00Z',
+        },
+    }
+
+
+def _malformed_login_token(case):
+    token = _valid_login_token()
+    if case == 'not-a-dict':
+        return ['accessToken']
+    if case == 'access-token-not-a-dict':
+        token['accessToken'] = 'not-a-dict'
+    elif case == 'access-token-missing-key':
+        del token['accessToken']['accountId']
+    elif case == 'expiration-not-a-timestamp':
+        token['accessToken']['expiresAt'] = 'soon'
+    return token
+
+
+_MALFORMED_LOGIN_TOKEN_CASES = [
+    'not-a-dict',
+    'access-token-not-a-dict',
+    'access-token-missing-key',
+    'expiration-not-a-timestamp',
+]
+
+
+def _login_fetcher(token_loader, client_creator=None):
+    return credentials.LoginCredentialFetcher(
+        session_name='test-session',
+        token_loader=token_loader,
+        client_creator=client_creator or mock.Mock(),
+    )
+
+
+@pytest.mark.parametrize('case', _MALFORMED_LOGIN_TOKEN_CASES)
+def test_login_malformed_cached_token_raises_load_error(case):
+    token_loader = mock.Mock()
+    token_loader.load_token.return_value = _malformed_login_token(case)
+
+    with pytest.raises(botocore.exceptions.LoginTokenLoadError):
+        _login_fetcher(token_loader).load_cached_credentials()
+
+
+@pytest.mark.parametrize('case', _MALFORMED_LOGIN_TOKEN_CASES)
+def test_login_malformed_cached_token_is_nonrecoverable_on_refresh(case):
+    token_loader = mock.Mock()
+    token_loader.load_token.return_value = _malformed_login_token(case)
+    client_creator = mock.Mock()
+
+    with pytest.raises(LoginInvalidCachedTokenError):
+        _login_fetcher(token_loader, client_creator).refresh_credentials()
+    client_creator.assert_not_called()
+
+
+def test_login_cached_token_that_is_not_valid_json(tmp_path):
+    cache = credentials.JSONFileCache(str(tmp_path))
+    cache_key = botocore.utils.generate_login_cache_key('test-session')
+    (tmp_path / f'{cache_key}.json').write_text('{not json')
+    token_loader = credentials.LoginTokenLoader(cache)
+    fetcher = _login_fetcher(token_loader)
+
+    with pytest.raises(botocore.exceptions.LoginTokenLoadError):
+        fetcher.load_cached_credentials()
+    with pytest.raises(LoginInvalidCachedTokenError):
+        fetcher.refresh_credentials()
+
+
+@requires_crt()
+def test_login_malformed_dpop_key_is_nonrecoverable_on_refresh():
+    token = _valid_login_token()
+    token['dpopKey'] = 'not-a-key'
+    token_loader = mock.Mock()
+    token_loader.load_token.return_value = token
+    client_creator = mock.Mock()
+
+    with pytest.raises(LoginInvalidCachedTokenError):
+        _login_fetcher(token_loader, client_creator).refresh_credentials()
+    client_creator.assert_not_called()
+
+
+def test_login_malformed_cached_token_raises_while_credentials_valid(
+    mock_time,
+):
+    token_loader = mock.Mock()
+    token_loader.load_token.return_value = _malformed_login_token(
+        'access-token-not-a-dict'
+    )
+    creds = _create_resilient_credentials(
+        mock_time,
+        refresher=_login_fetcher(token_loader).refresh_credentials,
+        expires_in=timedelta(seconds=30),
+        method='login',
+    )
+
+    with pytest.raises(LoginInvalidCachedTokenError):
+        creds.get_frozen_credentials()
+    assert not creds._in_refresh_backoff()
 
 
 def _login_token(access_key):
