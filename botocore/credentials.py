@@ -3261,7 +3261,8 @@ class LoginCredentialFetcher:
 
         try:
             return EC.new_key_from_der_data(base64.b64decode(contents))
-        except ValueError as e:
+        # CRT raises RuntimeError for data that decodes but isn't a key.
+        except (ValueError, RuntimeError) as e:
             raise error_cls(
                 error_msg='Unable to load private key from cached token.'
             ) from e

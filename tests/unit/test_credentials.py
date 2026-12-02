@@ -5093,9 +5093,19 @@ def test_login_cached_token_that_is_not_valid_json(tmp_path):
 
 
 @requires_crt()
-def test_login_malformed_dpop_key_is_nonrecoverable_on_refresh():
+@pytest.mark.parametrize(
+    'dpop_key',
+    [
+        pytest.param('not-a-key', id='not-base64'),
+        pytest.param(
+            base64.b64encode(b'not an EC private key').decode(),
+            id='base64-but-not-a-key',
+        ),
+    ],
+)
+def test_login_malformed_dpop_key_is_nonrecoverable_on_refresh(dpop_key):
     token = _valid_login_token()
-    token['dpopKey'] = 'not-a-key'
+    token['dpopKey'] = dpop_key
     token_loader = mock.Mock()
     token_loader.load_token.return_value = token
     client_creator = mock.Mock()
