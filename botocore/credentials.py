@@ -869,7 +869,8 @@ class _ResilientRefreshableCredentials(RefreshableCredentials):
         self._refresh_blocked_until = now + datetime.timedelta(seconds=backoff)
         logger.warning(
             "Credential refresh failed: %s. The SDK will continue using "
-            "cached credentials and retry refresh after %.0f seconds.",
+            "cached credentials. A refresh of these credentials will be "
+            "attempted again after %.0f seconds.",
             error,
             backoff,
         )
