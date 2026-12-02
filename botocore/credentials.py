@@ -54,6 +54,7 @@ from botocore.exceptions import (
     MissingDependencyException,
     PartialCredentialsError,
     RefreshNonRecoverableError,
+    RefreshNonRecoverableWhenCredentialsExpiredError,
     RefreshWithMFAUnsupportedError,
     UnauthorizedSSOTokenError,
     UnknownCredentialError,
@@ -289,6 +290,20 @@ def _parse_if_needed(value):
     if isinstance(value, datetime.datetime):
         return value
     return parse(value)
+
+
+def _require_expiration(value, provider, field):
+    # Some sources can return credentials with no expiration, which the
+    # refresh lifecycle needs. Raise an error that names the missing field.
+    if value is None:
+        raise CredentialRetrievalError(
+            provider=provider, error_msg=f'Response did not contain: {field}'
+        )
+    return value
+
+
+def _nonrecoverable_error_cache_ttl():
+    return random.uniform(1, 5)
 
 
 def _serialize_if_needed(value, iso=False):
@@ -744,8 +759,6 @@ class _ResilientRefreshableCredentials(RefreshableCredentials):
     """Refreshable credentials that fall back to cached credentials when refresh fails."""
 
     _mandatory_refresh_timeout = 60  # 1 min
-    _nonrecoverable_error_cache_min_ttl = 1  # 1 sec
-    _nonrecoverable_error_cache_max_ttl = 5  # 5 sec
     _nonrecoverable_sts_error_codes = frozenset(
         (
             'AccessDenied',
@@ -799,6 +812,7 @@ class _ResilientRefreshableCredentials(RefreshableCredentials):
     ):
         self._invalidate_provider_cache = invalidate_provider_cache
         self._bypass_provider_cache = bypass_provider_cache
+        self._invalidated_access_key = None
         self._refresh_blocked_until = None
         self._cached_nonrecoverable_error = None
         self._cached_nonrecoverable_error_expires_at = None
@@ -833,13 +847,10 @@ class _ResilientRefreshableCredentials(RefreshableCredentials):
         return cached_error
 
     def _cache_nonrecoverable_error(self, error):
-        cache_ttl = random.uniform(
-            self._nonrecoverable_error_cache_min_ttl,
-            self._nonrecoverable_error_cache_max_ttl,
-        )
         self._cached_nonrecoverable_error = error
         self._cached_nonrecoverable_error_expires_at = (
-            self._time_fetcher() + datetime.timedelta(seconds=cache_ttl)
+            self._time_fetcher()
+            + datetime.timedelta(seconds=_nonrecoverable_error_cache_ttl())
         )
 
     def _clear_refresh_failure_state(self):
@@ -857,10 +868,39 @@ class _ResilientRefreshableCredentials(RefreshableCredentials):
         self._refresh_blocked_until = now + datetime.timedelta(seconds=backoff)
         logger.warning(
             "Credential refresh failed: %s. The SDK will continue using "
-            "cached credentials and retry refresh after %.0f seconds.",
+            "cached credentials. A refresh of these credentials will be "
+            "attempted again after %.0f seconds.",
             error,
             backoff,
         )
+
+    def _apply_pending_invalidation(self):
+        # Invalidation only records the rejected key while a refresh holds
+        # the lock. If that refresh fails, expire the credentials so the
+        # backoff is calculated as if they have no lifetime left.
+        now = self._time_fetcher()
+        if self._credentials_rejected() and self._expiry_time > now:
+            self._expiry_time = now
+
+    def _credentials_rejected(self):
+        # Invalidation records the access key of credentials that a service
+        # rejected. It is cleared when a refresh returns new credentials.
+        return (
+            self._access_key is not None
+            and self._invalidated_access_key == self._access_key
+        )
+
+    def _cap_refresh_backoff(self, now):
+        # Invalidation may leave a backoff calculated from the credentials'
+        # previous lifetime. Cap it now that the credentials are expired.
+        blocked_until = self._refresh_blocked_until
+        if blocked_until is None:
+            return
+        if total_seconds(blocked_until - now) > 90:
+            backoff = random.uniform(60, 90)
+            self._refresh_blocked_until = now + datetime.timedelta(
+                seconds=backoff
+            )
 
     def _refresh(self):
         # Avoid acquiring the refresh lock when credentials are still usable.
@@ -920,6 +960,16 @@ class _ResilientRefreshableCredentials(RefreshableCredentials):
         if validation_error is not None:
             self._handle_invalid_refresh_response(validation_error)
             return
+        if (
+            self._invalidated_access_key is not None
+            and credential_data['access_key'] == self._invalidated_access_key
+        ):
+            # The source returned the credentials the service rejected.
+            self._handle_invalid_refresh_response(
+                "Credential source returned the rejected credentials"
+            )
+            return
+        self._invalidated_access_key = None
         try:
             self._set_from_validated_data(credential_data)
             self._publish_refresh()
@@ -982,12 +1032,19 @@ class _ResilientRefreshableCredentials(RefreshableCredentials):
         if self._is_nonrecoverable_refresh_error(error):
             self._cache_nonrecoverable_error(error)
             raise error
+        self._apply_pending_invalidation()
         self._enter_refresh_backoff(error)
 
     def _handle_invalid_refresh_response(self, error):
+        self._apply_pending_invalidation()
         self._enter_refresh_backoff(error)
 
     def _is_nonrecoverable_refresh_error(self, error):
+        # An exception can carry both markers when it subclasses an exception
+        # that is already non-recoverable. Check the narrower marker first so
+        # RefreshNonRecoverableError doesn't override it.
+        if isinstance(error, RefreshNonRecoverableWhenCredentialsExpiredError):
+            return self._is_expired() or self._credentials_rejected()
         if isinstance(error, RefreshNonRecoverableError):
             return True
         if not isinstance(error, ClientError):
@@ -1003,27 +1060,40 @@ class _ResilientRefreshableCredentials(RefreshableCredentials):
     def _invalidate(self, access_key):
         if access_key is None:
             return
-        # If the lock is already held, a refresh or another invalidation is
-        # already in progress, so skip invalidation rather than blocking.
         if not self._refresh_lock.acquire(False):
+            # If the lock is held, a refresh or another invalidation may be in
+            # progress. Don't block, but record the rejected key so an in-flight
+            # refresh can detect if it returns the same credentials. A rejection
+            # recorded after that refresh has checked the key doesn't affect it.
+            # The next rejected request invalidates the new credentials.
+            if self._access_key == access_key:
+                self._invalidated_access_key = access_key
+                self._invalidate_cached_provider_credentials(access_key)
             return
         try:
             if self._access_key != access_key:
                 return
-            self._expiry_time = self._time_fetcher()
-            if self._invalidate_provider_cache is not None:
-                # If provider-cache invalidation fails, these credentials
-                # remain marked stale and eligible for refresh.
-                try:
-                    self._invalidate_provider_cache(access_key)
-                except Exception:
-                    logger.debug(
-                        "Failed to invalidate provider cache during credential "
-                        "invalidation.",
-                        exc_info=True,
-                    )
+            now = self._time_fetcher()
+            self._expiry_time = now
+            self._invalidated_access_key = access_key
+            self._cap_refresh_backoff(now)
+            self._invalidate_cached_provider_credentials(access_key)
         finally:
             self._refresh_lock.release()
+
+    def _invalidate_cached_provider_credentials(self, access_key):
+        if self._invalidate_provider_cache is None:
+            return
+        # If provider-cache invalidation fails, these credentials
+        # remain marked stale and eligible for refresh.
+        try:
+            self._invalidate_provider_cache(access_key)
+        except Exception:
+            logger.debug(
+                "Failed to invalidate provider cache during credential "
+                "invalidation.",
+                exc_info=True,
+            )
 
 
 class _DeferredResilientRefreshableCredentials(
@@ -1569,6 +1639,7 @@ class InstanceMetadataProvider(CredentialProvider):
         metadata = retrieve_credentials()
         if not metadata:
             return None
+        _require_expiration(metadata['expiry_time'], self.METHOD, 'Expiration')
         register_feature_id('CREDENTIALS_IMDS')
         logger.info(
             'Found credentials from IAM Role: %s', metadata['role_name']
@@ -1577,9 +1648,28 @@ class InstanceMetadataProvider(CredentialProvider):
         # have it. When the expiry is hit, the credentials will auto-refresh
         # themselves.
         creds = _ResilientRefreshableCredentials.create_from_metadata(
-            metadata, method=self.METHOD, refresh_using=retrieve_credentials
+            metadata,
+            method=self.METHOD,
+            refresh_using=self._get_refresh_callback(retrieve_credentials),
         )
         return creds
+
+    def _get_refresh_callback(self, retrieve_credentials):
+        if not self._uses_default_retrieve():
+            return retrieve_credentials
+
+        def refresh():
+            # Raise why IMDS credentials were unavailable, so the failed-refresh
+            # warning shows it.
+            credentials = retrieve_credentials()
+            reason = getattr(credentials, 'reason', None)
+            if not credentials and reason:
+                raise CredentialRetrievalError(
+                    provider=self.METHOD, error_msg=reason
+                )
+            return credentials
+
+        return refresh
 
     def _get_credential_retriever(self):
         fetcher = self._role_fetcher
@@ -2560,7 +2650,9 @@ class ContainerProvider(CredentialProvider):
                 'access_key': response['AccessKeyId'],
                 'secret_key': response['SecretAccessKey'],
                 'token': response['Token'],
-                'expiry_time': response['Expiration'],
+                'expiry_time': _require_expiration(
+                    response.get('Expiration'), self.METHOD, 'Expiration'
+                ),
                 'account_id': response.get('AccountId'),
             }
 
@@ -2670,6 +2762,17 @@ class CredentialResolver:
         return None
 
 
+class _ExpiredLegacySSOTokenError(
+    UnauthorizedSSOTokenError, RefreshNonRecoverableWhenCredentialsExpiredError
+):
+    """The cached SSO token for a legacy SSO profile has expired.
+
+    UnauthorizedSSOTokenError is also raised when the service rejects the
+    token, which stays non-recoverable. This subclass lets an expired token be
+    recoverable while the cached credentials are valid.
+    """
+
+
 class SSOCredentialFetcher(CachedCredentialFetcher):
     _UTC_DATE_FORMAT = '%Y-%m-%dT%H:%M:%SZ'
 
@@ -2746,7 +2849,11 @@ class SSOCredentialFetcher(CachedCredentialFetcher):
             expiration = dateutil.parser.parse(token_dict['expiresAt'])
             remaining = total_seconds(expiration - self._time_fetcher())
             if remaining <= 0:
-                raise UnauthorizedSSOTokenError()
+                logger.info(
+                    "Unable to refresh SSO token: token expired and refresh "
+                    "requires an sso_session configuration"
+                )
+                raise _ExpiredLegacySSOTokenError()
 
         kwargs = {
             'roleName': self._role_name,
@@ -2766,7 +2873,13 @@ class SSOCredentialFetcher(CachedCredentialFetcher):
                 'AccessKeyId': credentials['accessKeyId'],
                 'SecretAccessKey': credentials['secretAccessKey'],
                 'SessionToken': credentials['sessionToken'],
-                'Expiration': self._parse_timestamp(credentials['expiration']),
+                'Expiration': self._parse_timestamp(
+                    _require_expiration(
+                        credentials.get('expiration'),
+                        SSOProvider.METHOD,
+                        'expiration',
+                    )
+                ),
                 'AccountId': self._account_id,
             },
         }
@@ -2983,6 +3096,10 @@ class LoginCredentialFetcher:
         'dpopKey',
         'clientId',
     )
+    _MALFORMED_TOKEN_MESSAGE = (
+        'Failed to load access token from token cache, the cached token is '
+        "malformed. Please reauthenticate with 'aws login'."
+    )
 
     def __init__(
         self,
@@ -3017,7 +3134,9 @@ class LoginCredentialFetcher:
             register_feature_ids(self.feature_ids)
         # Reload the token from disk, we need the refresh info
         token = self._load_token(LoginInvalidCachedTokenError)
-        private_key = self._load_private_key(token)
+        private_key = self._load_private_key(
+            token, LoginInvalidCachedTokenError
+        )
 
         # Check if token has already been refreshed and is still valid
         if (
@@ -3106,7 +3225,11 @@ class LoginCredentialFetcher:
         return self._token_to_credentials(token)
 
     def _load_token(self, error_cls=LoginTokenLoadError):
-        token = self._token_loader.load_token(self._session_name)
+        try:
+            token = self._token_loader.load_token(self._session_name)
+        except KeyError:
+            # The cache raises KeyError when the file isn't valid JSON.
+            raise error_cls(error_msg=self._MALFORMED_TOKEN_MESSAGE)
 
         if token is None:
             raise error_cls(
@@ -3115,6 +3238,9 @@ class LoginCredentialFetcher:
                 "'aws login'.",
             )
 
+        if not isinstance(token, dict):
+            raise error_cls(error_msg=self._MALFORMED_TOKEN_MESSAGE)
+
         missing_fields = [
             key for key in self._REQUIRED_TOKEN_FIELDS if key not in token
         ]
@@ -3122,6 +3248,13 @@ class LoginCredentialFetcher:
             raise error_cls(
                 error_msg=f'Failed to load access token from token cache, missing required fields: {", ".join(missing_fields)}.'
             )
+
+        try:
+            # Reading the credentials and their expiration fails on a
+            # malformed token.
+            _parse_if_needed(self._token_to_credentials(token)['expiry_time'])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            raise error_cls(error_msg=self._MALFORMED_TOKEN_MESSAGE)
 
         return token
 
@@ -3136,11 +3269,9 @@ class LoginCredentialFetcher:
         }
 
     @staticmethod
-    def _load_private_key(token):
+    def _load_private_key(token, error_cls=LoginTokenLoadError):
         if 'dpopKey' not in token:
-            raise LoginTokenLoadError(
-                error_msg='Private key not found in cached token.'
-            )
+            raise error_cls(error_msg='Private key not found in cached token.')
 
         # Remove the PEM header and footer lines
         lines = token['dpopKey'].splitlines()
@@ -3156,14 +3287,19 @@ class LoginCredentialFetcher:
 
         try:
             return EC.new_key_from_der_data(base64.b64decode(contents))
-        except ValueError as e:
-            raise LoginTokenLoadError(
+        # CRT raises RuntimeError for data that decodes but isn't a key.
+        except (ValueError, RuntimeError) as e:
+            raise error_cls(
                 error_msg='Unable to load private key from cached token.'
             ) from e
 
 
 class LoginProvider(CredentialProvider):
     METHOD = 'login'
+    # The credentials object that caches errors isn't created until the token
+    # loads, so a token load error is cached here for 1 to 5 seconds instead.
+    _cached_load_error = None
+    _cached_load_error_expires_at = None
 
     def __init__(
         self,
@@ -3190,6 +3326,12 @@ class LoginProvider(CredentialProvider):
         if 'login_session' not in profile_config:
             return None
 
+        if (
+            self._cached_load_error is not None
+            and _local_now() < self._cached_load_error_expires_at
+        ):
+            raise self._cached_load_error
+
         if EC is None:
             raise MissingDependencyException(
                 msg=(
@@ -3211,7 +3353,11 @@ class LoginProvider(CredentialProvider):
 
         # Return the current cached credentials initially,
         # regardless if they're expired
-        cached_credentials = fetcher.load_cached_credentials()
+        try:
+            cached_credentials = fetcher.load_cached_credentials()
+        except LoginTokenLoadError as e:
+            self._cache_load_error(e)
+            raise
 
         return _ResilientRefreshableCredentials(
             access_key=cached_credentials['access_key'],
@@ -3224,4 +3370,10 @@ class LoginProvider(CredentialProvider):
             time_fetcher=_local_now,
             invalidate_provider_cache=fetcher._invalidate,
             bypass_provider_cache=fetcher._invalidate,
+        )
+
+    def _cache_load_error(self, error):
+        self._cached_load_error = error
+        self._cached_load_error_expires_at = _local_now() + datetime.timedelta(
+            seconds=_nonrecoverable_error_cache_ttl()
         )

@@ -2183,6 +2183,54 @@ class TestInstanceMetadataProvider(BaseEnvVar):
         self.assertIsNone(creds)
         fetcher.retrieve_iam_role_credentials.assert_called_with()
 
+    def test_null_expiration_raises_error_naming_field(self):
+        fetcher = mock.Mock()
+        metadata = self._expired_imds_metadata()
+        metadata['expiry_time'] = None
+        fetcher.retrieve_iam_role_credentials.return_value = metadata
+        provider = credentials.InstanceMetadataProvider(
+            iam_role_fetcher=fetcher
+        )
+        with self.assertRaisesRegex(
+            botocore.exceptions.CredentialRetrievalError,
+            'Response did not contain: Expiration',
+        ):
+            provider.load()
+
+    def test_refresh_reports_why_imds_returned_no_credentials(self):
+        fetcher = InstanceMetadataFetcher()
+        no_credentials = botocore.utils._IMDSCredentialsUnavailable(
+            'IMDS request failed after 1 attempts, last failure: HTTP 500'
+        )
+        with mock.patch.object(
+            fetcher,
+            '_retrieve_iam_role_credentials',
+            side_effect=[self._expired_imds_metadata(), no_credentials],
+        ):
+            refresh = (
+                credentials.InstanceMetadataProvider(iam_role_fetcher=fetcher)
+                .load()
+                ._refresh_using
+            )
+            with self.assertRaisesRegex(
+                botocore.exceptions.CredentialRetrievalError, 'HTTP 500'
+            ):
+                refresh()
+
+    def test_refresh_returns_empty_result_without_a_reason(self):
+        fetcher = InstanceMetadataFetcher()
+        with mock.patch.object(
+            fetcher,
+            '_retrieve_iam_role_credentials',
+            side_effect=[self._expired_imds_metadata(), {}],
+        ):
+            refresh = (
+                credentials.InstanceMetadataProvider(iam_role_fetcher=fetcher)
+                .load()
+                ._refresh_using
+            )
+            self.assertEqual(refresh(), {})
+
     def test_provider_skips_expiration_extension_for_botocore_fetcher(self):
         fetcher = InstanceMetadataFetcher()
         retrieve = mock.patch.object(
@@ -3750,6 +3798,30 @@ class TestContainerProvider(BaseEnvVar):
         self.assertEqual(creds.token, 'token')
         self.assertEqual(creds.method, 'container-role')
 
+    def test_missing_expiration_raises_error_naming_field(self):
+        environ = {
+            'AWS_CONTAINER_CREDENTIALS_RELATIVE_URI': '/latest/credentials?id=foo'
+        }
+        responses = {
+            'absent': {},
+            'null': {'Expiration': None},
+        }
+        for case, expiration in responses.items():
+            with self.subTest(case=case):
+                fetcher = self.create_fetcher()
+                fetcher.retrieve_full_uri.return_value = {
+                    "AccessKeyId": "access_key",
+                    "SecretAccessKey": "secret_key",
+                    "Token": "token",
+                    **expiration,
+                }
+                provider = credentials.ContainerProvider(environ, fetcher)
+                with self.assertRaisesRegex(
+                    botocore.exceptions.CredentialRetrievalError,
+                    'Response did not contain: Expiration',
+                ):
+                    provider.load()
+
     def test_creds_refresh_when_needed(self):
         environ = {
             'AWS_CONTAINER_CREDENTIALS_RELATIVE_URI': '/latest/credentials?id=foo'
@@ -4413,6 +4485,32 @@ class TestSSOCredentialFetcher(unittest.TestCase):
         }
         self.assertEqual(self.cache[cache_key], expected_cached_credentials)
 
+    def test_missing_expiration_raises_error_naming_field(self):
+        responses = {
+            'absent': {},
+            'null': {'expiration': None},
+        }
+        for case, expiration in responses.items():
+            with self.subTest(case=case):
+                response = {
+                    'roleCredentials': {
+                        'accessKeyId': 'foo',
+                        'secretAccessKey': 'bar',
+                        'sessionToken': 'baz',
+                        **expiration,
+                    }
+                }
+                # The stubber rejects a null expiration, so patch the call.
+                with mock.patch.object(
+                    self.sso, 'get_role_credentials', return_value=response
+                ):
+                    with self.assertRaisesRegex(
+                        botocore.exceptions.CredentialRetrievalError,
+                        'Response did not contain: expiration',
+                    ):
+                        self.fetcher.fetch_credentials()
+                self.assertEqual(self.cache, {})
+
     def test_raises_helpful_message_on_unauthorized_exception(self):
         expected_params = {
             'roleName': self.role_name,
@@ -5019,7 +5117,13 @@ def test_login_credential_fetcher_access_denied_errors(
         'clientId': 'test-client',
         'refreshToken': 'test-refresh-token',
         'dpopKey': SAMPLE_SIGN_IN_DPOP_PEM,
-        'accessToken': {'expiresAt': '2020-01-01T00:00:00Z'},
+        'accessToken': {
+            'accessKeyId': 'AKIDEXAMPLE',
+            'secretAccessKey': 'secret',
+            'sessionToken': 'session',
+            'accountId': '012345678901',
+            'expiresAt': '2020-01-01T00:00:00Z',
+        },
     }
     token_loader.load_token.return_value = base_token
 
@@ -5039,6 +5143,125 @@ def test_login_credential_fetcher_access_denied_errors(
 
     with pytest.raises(expected_exception):
         fetcher.refresh_credentials()
+
+
+def _valid_login_token():
+    return {
+        'clientId': 'test-client',
+        'refreshToken': 'test-refresh-token',
+        'dpopKey': SAMPLE_SIGN_IN_DPOP_PEM,
+        'accessToken': {
+            'accessKeyId': 'AKIDEXAMPLE',
+            'secretAccessKey': 'secret',
+            'sessionToken': 'session',
+            'accountId': '012345678901',
+            'expiresAt': '2020-01-01T00:00:00Z',
+        },
+    }
+
+
+def _malformed_login_token(case):
+    token = _valid_login_token()
+    if case == 'not-a-dict':
+        return ['accessToken']
+    if case == 'access-token-not-a-dict':
+        token['accessToken'] = 'not-a-dict'
+    elif case == 'access-token-missing-key':
+        del token['accessToken']['accountId']
+    elif case == 'expiration-not-a-timestamp':
+        token['accessToken']['expiresAt'] = 'soon'
+    return token
+
+
+_MALFORMED_LOGIN_TOKEN_CASES = [
+    'not-a-dict',
+    'access-token-not-a-dict',
+    'access-token-missing-key',
+    'expiration-not-a-timestamp',
+]
+
+
+def _login_fetcher(token_loader, client_creator=None):
+    return credentials.LoginCredentialFetcher(
+        session_name='test-session',
+        token_loader=token_loader,
+        client_creator=client_creator or mock.Mock(),
+    )
+
+
+@pytest.mark.parametrize('case', _MALFORMED_LOGIN_TOKEN_CASES)
+def test_login_malformed_cached_token_raises_load_error(case):
+    token_loader = mock.Mock()
+    token_loader.load_token.return_value = _malformed_login_token(case)
+
+    with pytest.raises(botocore.exceptions.LoginTokenLoadError):
+        _login_fetcher(token_loader).load_cached_credentials()
+
+
+@pytest.mark.parametrize('case', _MALFORMED_LOGIN_TOKEN_CASES)
+def test_login_malformed_cached_token_is_nonrecoverable_on_refresh(case):
+    token_loader = mock.Mock()
+    token_loader.load_token.return_value = _malformed_login_token(case)
+    client_creator = mock.Mock()
+
+    with pytest.raises(LoginInvalidCachedTokenError):
+        _login_fetcher(token_loader, client_creator).refresh_credentials()
+    client_creator.assert_not_called()
+
+
+def test_login_cached_token_that_is_not_valid_json(tmp_path):
+    cache = credentials.JSONFileCache(str(tmp_path))
+    cache_key = botocore.utils.generate_login_cache_key('test-session')
+    (tmp_path / f'{cache_key}.json').write_text('{not json')
+    token_loader = credentials.LoginTokenLoader(cache)
+    fetcher = _login_fetcher(token_loader)
+
+    with pytest.raises(botocore.exceptions.LoginTokenLoadError):
+        fetcher.load_cached_credentials()
+    with pytest.raises(LoginInvalidCachedTokenError):
+        fetcher.refresh_credentials()
+
+
+@requires_crt()
+@pytest.mark.parametrize(
+    'dpop_key',
+    [
+        pytest.param('not-a-key', id='not-base64'),
+        pytest.param(
+            base64.b64encode(b'not an EC private key').decode(),
+            id='base64-but-not-a-key',
+        ),
+    ],
+)
+def test_login_malformed_dpop_key_is_nonrecoverable_on_refresh(dpop_key):
+    token = _valid_login_token()
+    token['dpopKey'] = dpop_key
+    token_loader = mock.Mock()
+    token_loader.load_token.return_value = token
+    client_creator = mock.Mock()
+
+    with pytest.raises(LoginInvalidCachedTokenError):
+        _login_fetcher(token_loader, client_creator).refresh_credentials()
+    client_creator.assert_not_called()
+
+
+def test_login_malformed_cached_token_raises_while_credentials_valid(
+    mock_time,
+):
+    token_loader = mock.Mock()
+    token_loader.load_token.return_value = _malformed_login_token(
+        'access-token-not-a-dict'
+    )
+    creds = _create_resilient_credentials(
+        mock_time,
+        refresher=_login_fetcher(token_loader).refresh_credentials,
+        expires_in=timedelta(seconds=30),
+        method='login',
+    )
+
+    with pytest.raises(LoginInvalidCachedTokenError):
+        creds.get_frozen_credentials()
+    assert not creds._in_refresh_backoff()
 
 
 def _login_token(access_key):
@@ -5229,8 +5452,9 @@ def test_login_refresh_request_targets_sign_in_region(tmp_path):
         session.register('before-send.signin.CreateOAuth2Token', before_send)
         creds = session.get_credentials()
         assert creds.method == 'login'
-        with pytest.raises(_CapturedLoginRefresh):
-            creds.get_frozen_credentials()
+        # The refresh error is recoverable, so the cached credentials are kept.
+        frozen = creds.get_frozen_credentials()
+        assert frozen.access_key == 'old-akid'
 
     url = captured['url']
     host = urlsplit(url).hostname
@@ -5266,6 +5490,39 @@ def test_login_throws_exception_with_no_crt():
 
     with pytest.raises(MissingDependencyException):
         provider.load()
+
+
+@requires_crt()
+def test_login_provider_caches_token_load_error():
+    token_cache = {}
+    load_config = mock.Mock(
+        return_value={'profiles': {'p': {'login_session': 'my-session'}}}
+    )
+    provider = LoginProvider(
+        load_config=load_config,
+        client_creator=mock.Mock(),
+        profile_name='p',
+        token_cache=token_cache,
+    )
+    now = datetime(2026, 1, 1, tzinfo=tzutc())
+
+    with mock.patch('botocore.credentials._local_now', return_value=now):
+        with mock.patch('botocore.credentials.random.uniform', return_value=3):
+            with pytest.raises(
+                botocore.exceptions.LoginTokenLoadError
+            ) as first:
+                provider.load()
+        # The token is written, but the error is re-raised until it expires.
+        cache_key = botocore.utils.generate_login_cache_key('my-session')
+        token_cache[cache_key] = _valid_login_token()
+        with pytest.raises(botocore.exceptions.LoginTokenLoadError) as second:
+            provider.load()
+    assert second.value is first.value
+
+    later = now + timedelta(seconds=3)
+    with mock.patch('botocore.credentials._local_now', return_value=later):
+        creds = provider.load()
+    assert creds.access_key == 'AKIDEXAMPLE'
 
 
 @skip_if_crt()
@@ -5821,6 +6078,14 @@ class TestDeferredResilientRefreshableCredentials:
         )
 
 
+_SSO_EXPIRED_TOKEN_ERRORS = [
+    TokenRetrievalError(
+        provider='sso', error_msg='Token has expired and refresh failed'
+    ),
+    credentials._ExpiredLegacySSOTokenError(),
+]
+
+
 class TestNonRecoverableRefresh:
     @pytest.fixture
     def patched_jitter(self):
@@ -5982,19 +6247,13 @@ class TestNonRecoverableRefresh:
         assert frozen.access_key == 'ORIGINAL-ACCESS'
         assert refresher.call_count == 1
 
-    def test_sso_expired_token_refresh_failure_is_nonrecoverable(
-        self, mock_time, patched_jitter
+    @pytest.mark.parametrize('error', _SSO_EXPIRED_TOKEN_ERRORS)
+    def test_sso_expired_token_is_recoverable_while_credentials_valid(
+        self, mock_time, error
     ):
-        # The SSO token provider raises this when the cached token has expired
-        # and CreateToken did not produce a new one. Only a new login fixes
-        # that, so it must reach the caller rather than being absorbed by
-        # static stability.
-        refresher = mock.Mock(
-            side_effect=TokenRetrievalError(
-                provider='sso',
-                error_msg='Token has expired and refresh failed',
-            )
-        )
+        # The SSO token has expired and could not be refreshed. While the
+        # cached role credentials are still valid, keep using them and back off.
+        refresher = mock.Mock(side_effect=error)
         creds = _create_resilient_credentials(
             mock_time,
             refresher=refresher,
@@ -6002,13 +6261,43 @@ class TestNonRecoverableRefresh:
             method='sso',
         )
 
-        with pytest.raises(TokenRetrievalError):
+        assert creds.get_frozen_credentials().access_key == 'ORIGINAL-ACCESS'
+        assert creds.get_frozen_credentials().access_key == 'ORIGINAL-ACCESS'
+        assert refresher.call_count == 1
+
+    @pytest.mark.parametrize('error', _SSO_EXPIRED_TOKEN_ERRORS)
+    def test_sso_expired_token_is_nonrecoverable_once_credentials_expire(
+        self, mock_time, patched_jitter, error
+    ):
+        # Once the cached role credentials have expired, only a new login
+        # fixes it, so the error must reach the caller.
+        refresher = mock.Mock(side_effect=error)
+        creds = _create_resilient_credentials(
+            mock_time,
+            refresher=refresher,
+            expires_in=timedelta(seconds=-1),
+            method='sso',
+        )
+
+        with pytest.raises(type(error)):
             creds.get_frozen_credentials()
 
-        with pytest.raises(TokenRetrievalError):
+        with pytest.raises(type(error)):
             creds.get_frozen_credentials()
 
         assert refresher.call_count == 1
+
+    @pytest.mark.parametrize('error', _SSO_EXPIRED_TOKEN_ERRORS)
+    def test_sso_expired_token_is_nonrecoverable_without_cached_credentials(
+        self, mock_time, error
+    ):
+        refresher = mock.Mock(side_effect=error)
+        creds = _create_deferred_resilient_credentials(
+            mock_time, refresher, method='sso'
+        )
+
+        with pytest.raises(type(error)):
+            creds.get_frozen_credentials()
 
     def test_login_validation_error_raises_original_exception(self, mock_time):
         error = ClientError(
@@ -6231,7 +6520,63 @@ class TestInvalidate:
         assert frozen.access_key == 'NEW-ACCESS'
         assert refresher.call_count == 2
 
-    def test_refresh_lock_held_skips_invalidation(self, mock_time):
+    def test_invalidate_caps_long_refresh_backoff(self, mock_time):
+        issued_at = mock_time()
+        refresher = mock.Mock(
+            side_effect=[
+                Exception("source down"),
+                _valid_metadata(mock_time),
+            ]
+        )
+        creds = _create_resilient_credentials(
+            mock_time, refresher=refresher, expires_in=timedelta(minutes=59)
+        )
+        creds._advisory_refresh_timeout = 60 * 60
+        with mock.patch('random.uniform', side_effect=[600, 75]):
+            creds.get_frozen_credentials()
+            assert creds._refresh_blocked_until == issued_at + timedelta(
+                seconds=600
+            )
+            creds._invalidate('ORIGINAL-ACCESS')
+
+        assert creds._refresh_blocked_until == issued_at + timedelta(
+            seconds=75
+        )
+        mock_time.return_value = issued_at + timedelta(seconds=76)
+        frozen = creds.get_frozen_credentials()
+
+        assert frozen.access_key == 'NEW-ACCESS'
+        assert refresher.call_count == 2
+
+    def test_refresh_returning_rejected_key_enters_backoff(self, mock_time):
+        issued_at = mock_time()
+        refresher = mock.Mock(
+            side_effect=[
+                _valid_metadata(mock_time, access_key='ORIGINAL-ACCESS'),
+                _valid_metadata(mock_time),
+            ]
+        )
+        creds = _create_resilient_credentials(
+            mock_time, refresher=refresher, expires_in=timedelta(hours=1)
+        )
+
+        creds._invalidate('ORIGINAL-ACCESS')
+        frozen = creds.get_frozen_credentials()
+
+        assert frozen.access_key == 'ORIGINAL-ACCESS'
+        assert refresher.call_count == 1
+        assert creds._in_refresh_backoff()
+
+        frozen = creds.get_frozen_credentials()
+        assert refresher.call_count == 1
+
+        mock_time.return_value = issued_at + timedelta(minutes=11)
+        frozen = creds.get_frozen_credentials()
+
+        assert frozen.access_key == 'NEW-ACCESS'
+        assert refresher.call_count == 2
+
+    def test_refresh_lock_held_records_rejected_key(self, mock_time):
         refresher = mock.Mock(return_value=_valid_metadata(mock_time))
         invalidate_provider_cache = mock.Mock()
         creds = _create_resilient_credentials(
@@ -6251,7 +6596,111 @@ class TestInvalidate:
 
         assert frozen.access_key == 'ORIGINAL-ACCESS'
         assert refresher.call_count == 0
-        invalidate_provider_cache.assert_not_called()
+        assert creds._invalidated_access_key == 'ORIGINAL-ACCESS'
+        invalidate_provider_cache.assert_called_once_with('ORIGINAL-ACCESS')
+
+    def test_invalidate_during_refresh_rejects_same_key(self, mock_time):
+        refresh_started = threading.Event()
+        invalidated = threading.Event()
+
+        def refresher():
+            refresh_started.set()
+            assert invalidated.wait(5)
+            return _valid_metadata(mock_time, access_key='ORIGINAL-ACCESS')
+
+        creds = _create_resilient_credentials(
+            mock_time, refresher=refresher, expires_in=timedelta(minutes=3)
+        )
+        refreshing = threading.Thread(target=creds.get_frozen_credentials)
+        refreshing.start()
+        assert refresh_started.wait(5)
+        creds._invalidate('ORIGINAL-ACCESS')
+        invalidated.set()
+        refreshing.join(5)
+
+        assert creds._in_refresh_backoff()
+        assert creds._expiry_time == mock_time()
+        assert creds._refresh_blocked_until <= mock_time() + timedelta(
+            seconds=90
+        )
+
+    def test_invalidate_during_failed_refresh_expires_credentials(
+        self, mock_time
+    ):
+        refresh_started = threading.Event()
+        invalidated = threading.Event()
+
+        def refresher():
+            refresh_started.set()
+            assert invalidated.wait(5)
+            raise Exception("source down")
+
+        creds = _create_resilient_credentials(
+            mock_time, refresher=refresher, expires_in=timedelta(minutes=59)
+        )
+        creds._advisory_refresh_timeout = 60 * 60
+        refreshing = threading.Thread(target=creds.get_frozen_credentials)
+        refreshing.start()
+        assert refresh_started.wait(5)
+        creds._invalidate('ORIGINAL-ACCESS')
+        invalidated.set()
+        refreshing.join(5)
+
+        assert creds._expiry_time == mock_time()
+        assert creds._refresh_blocked_until <= mock_time() + timedelta(
+            seconds=90
+        )
+
+    @pytest.mark.parametrize('error', _SSO_EXPIRED_TOKEN_ERRORS)
+    def test_sso_expired_token_after_invalidate_is_nonrecoverable(
+        self, mock_time, error
+    ):
+        # The service rejected the cached credentials, so they can't be
+        # used even though they haven't reached their expiration.
+        creds = _create_resilient_credentials(
+            mock_time,
+            refresher=mock.Mock(side_effect=error),
+            method='sso',
+        )
+        creds._invalidate('ORIGINAL-ACCESS')
+
+        with pytest.raises(type(error)):
+            creds.get_frozen_credentials()
+
+    @pytest.mark.parametrize('error', _SSO_EXPIRED_TOKEN_ERRORS)
+    def test_sso_expired_token_after_invalidate_during_refresh_is_nonrecoverable(
+        self, mock_time, error
+    ):
+        refresh_started = threading.Event()
+        invalidated = threading.Event()
+        raised = []
+
+        def refresher():
+            refresh_started.set()
+            assert invalidated.wait(5)
+            raise error
+
+        def get_credentials():
+            try:
+                creds.get_frozen_credentials()
+            except Exception as e:
+                raised.append(e)
+
+        creds = _create_resilient_credentials(
+            mock_time,
+            refresher=refresher,
+            expires_in=timedelta(minutes=59),
+            method='sso',
+        )
+        creds._advisory_refresh_timeout = 60 * 60
+        refreshing = threading.Thread(target=get_credentials)
+        refreshing.start()
+        assert refresh_started.wait(5)
+        creds._invalidate('ORIGINAL-ACCESS')
+        invalidated.set()
+        refreshing.join(5)
+
+        assert raised == [error]
 
 
 class TestProviderCacheInvalidation:
@@ -6712,6 +7161,8 @@ class CredentialRefreshLifecycleHarness:
             return self._fresh_credentials_response
         if response_type == 'staleCredentials':
             return self._stale_credentials_response
+        if response_type == 'sameCredentials':
+            return self._same_credentials_response
         if response_type == 'error':
             return self._recoverable_error_response
         if response_type == 'nonRecoverableError':
@@ -6736,6 +7187,17 @@ class CredentialRefreshLifecycleHarness:
             'secret_key': 'STALE-SECRET',
             'token': 'STALE-TOKEN',
             'expiry_time': self._clock().isoformat(),
+        }
+
+    def _same_credentials_response(self):
+        expiry_time = self._clock() + timedelta(
+            seconds=self._next_lifetime_seconds
+        )
+        return {
+            'access_key': self._current_access_key(),
+            'secret_key': 'SAME-SECRET',
+            'token': 'SAME-TOKEN',
+            'expiry_time': expiry_time.isoformat(),
         }
 
     def _recoverable_error_response(self):
