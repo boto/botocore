@@ -2830,7 +2830,9 @@ class SSOCredentialFetcher(CachedCredentialFetcher):
                 'SessionToken': credentials['sessionToken'],
                 'Expiration': self._parse_timestamp(
                     _require_expiration(
-                        credentials.get('expiration'), 'sso', 'expiration'
+                        credentials.get('expiration'),
+                        SSOProvider.METHOD,
+                        'expiration',
                     )
                 ),
                 'AccountId': self._account_id,
