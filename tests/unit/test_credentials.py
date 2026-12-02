@@ -5318,6 +5318,39 @@ def test_login_throws_exception_with_no_crt():
         provider.load()
 
 
+@requires_crt()
+def test_login_provider_caches_token_load_error():
+    token_cache = {}
+    load_config = mock.Mock(
+        return_value={'profiles': {'p': {'login_session': 'my-session'}}}
+    )
+    provider = LoginProvider(
+        load_config=load_config,
+        client_creator=mock.Mock(),
+        profile_name='p',
+        token_cache=token_cache,
+    )
+    now = datetime(2026, 1, 1, tzinfo=tzutc())
+
+    with mock.patch('botocore.credentials._local_now', return_value=now):
+        with mock.patch('botocore.credentials.random.uniform', return_value=3):
+            with pytest.raises(
+                botocore.exceptions.LoginTokenLoadError
+            ) as first:
+                provider.load()
+        # The token is written, but the error is re-raised until it expires.
+        cache_key = botocore.utils.generate_login_cache_key('my-session')
+        token_cache[cache_key] = _valid_login_token()
+        with pytest.raises(botocore.exceptions.LoginTokenLoadError) as second:
+            provider.load()
+    assert second.value is first.value
+
+    later = now + timedelta(seconds=3)
+    with mock.patch('botocore.credentials._local_now', return_value=later):
+        creds = provider.load()
+    assert creds.access_key == 'AKIDEXAMPLE'
+
+
 @skip_if_crt()
 def test_build_dpop_header_raises_without_crt():
     from botocore.credentials import _build_dpop_header

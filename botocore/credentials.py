@@ -302,6 +302,10 @@ def _require_expiration(value, provider, field):
     return value
 
 
+def _nonrecoverable_error_cache_ttl():
+    return random.uniform(1, 5)
+
+
 def _serialize_if_needed(value, iso=False):
     if isinstance(value, datetime.datetime):
         if iso:
@@ -755,8 +759,6 @@ class _ResilientRefreshableCredentials(RefreshableCredentials):
     """Refreshable credentials that fall back to cached credentials when refresh fails."""
 
     _mandatory_refresh_timeout = 60  # 1 min
-    _nonrecoverable_error_cache_min_ttl = 1  # 1 sec
-    _nonrecoverable_error_cache_max_ttl = 5  # 5 sec
     _nonrecoverable_sts_error_codes = frozenset(
         (
             'AccessDenied',
@@ -845,13 +847,10 @@ class _ResilientRefreshableCredentials(RefreshableCredentials):
         return cached_error
 
     def _cache_nonrecoverable_error(self, error):
-        cache_ttl = random.uniform(
-            self._nonrecoverable_error_cache_min_ttl,
-            self._nonrecoverable_error_cache_max_ttl,
-        )
         self._cached_nonrecoverable_error = error
         self._cached_nonrecoverable_error_expires_at = (
-            self._time_fetcher() + datetime.timedelta(seconds=cache_ttl)
+            self._time_fetcher()
+            + datetime.timedelta(seconds=_nonrecoverable_error_cache_ttl())
         )
 
     def _clear_refresh_failure_state(self):
@@ -3251,6 +3250,10 @@ class LoginCredentialFetcher:
 
 class LoginProvider(CredentialProvider):
     METHOD = 'login'
+    # The credentials object that caches errors isn't created until the token
+    # loads, so a token load error is cached here for 1 to 5 seconds instead.
+    _cached_load_error = None
+    _cached_load_error_expires_at = None
 
     def __init__(
         self,
@@ -3277,6 +3280,12 @@ class LoginProvider(CredentialProvider):
         if 'login_session' not in profile_config:
             return None
 
+        if (
+            self._cached_load_error is not None
+            and _local_now() < self._cached_load_error_expires_at
+        ):
+            raise self._cached_load_error
+
         if EC is None:
             raise MissingDependencyException(
                 msg=(
@@ -3298,7 +3307,11 @@ class LoginProvider(CredentialProvider):
 
         # Return the current cached credentials initially,
         # regardless if they're expired
-        cached_credentials = fetcher.load_cached_credentials()
+        try:
+            cached_credentials = fetcher.load_cached_credentials()
+        except LoginTokenLoadError as e:
+            self._cache_load_error(e)
+            raise
 
         return _ResilientRefreshableCredentials(
             access_key=cached_credentials['access_key'],
@@ -3311,4 +3324,10 @@ class LoginProvider(CredentialProvider):
             time_fetcher=_local_now,
             invalidate_provider_cache=fetcher._invalidate,
             bypass_provider_cache=fetcher._invalidate,
+        )
+
+    def _cache_load_error(self, error):
+        self._cached_load_error = error
+        self._cached_load_error_expires_at = _local_now() + datetime.timedelta(
+            seconds=_nonrecoverable_error_cache_ttl()
         )
