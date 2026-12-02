@@ -3447,13 +3447,15 @@ class SSOTokenLoader:
 
         try:
             # The cache raises KeyError when the file isn't valid JSON. Reading
-            # the fields and parsing the expiration fails on a malformed token.
+            # and parsing the expiration fails on a malformed token.
             token = self._cache[cache_key]
-            token['accessToken']
             expires_at = token['expiresAt']
             if not isinstance(expires_at, datetime.datetime):
                 dateutil.parser.parse(expires_at)
+            valid = 'accessToken' in token
         except (KeyError, TypeError, ValueError, OverflowError):
+            valid = False
+        if not valid:
             error_msg = f'Token for {start_url} is invalid'
             raise SSOTokenLoadError(error_msg=error_msg)
         return token
