@@ -3137,6 +3137,54 @@ class TestInstanceMetadataFetcher(unittest.TestCase):
         ).retrieve_iam_role_credentials()
         self.assertEqual(result, self._expected_creds)
 
+    def test_failed_credentials_request_keeps_last_failure(self):
+        self.add_get_token_imds_response(token='token')
+        self.add_get_role_name_imds_response()
+        self.add_imds_response(status_code=500, body=b'IMDS unavailable')
+        self.add_imds_response(status_code=500, body=b'IMDS unavailable')
+        fetcher = InstanceMetadataFetcher(num_attempts=2)
+
+        result = fetcher._retrieve_iam_role_credentials()
+
+        self.assertEqual(result, {})
+        self.assertIn('last failure: HTTP 500', result.reason)
+        self.assertNotIn('IMDS unavailable', result.reason)
+
+    def test_error_response_keeps_code_and_message(self):
+        self.add_get_token_imds_response(token='token')
+        self.add_get_role_name_imds_response()
+        self.add_get_credentials_imds_response(
+            {'Code': 'AssumeRoleUnauthorizedAccess', 'Message': 'Denied'}
+        )
+
+        result = InstanceMetadataFetcher()._retrieve_iam_role_credentials()
+
+        self.assertEqual(
+            result.reason, 'IMDS returned AssumeRoleUnauthorizedAccess: Denied'
+        )
+
+    def test_incomplete_response_names_fields_without_values(self):
+        self.add_get_token_imds_response(token='token')
+        self.add_get_role_name_imds_response()
+        creds = dict(self._creds)
+        del creds['Token']
+        self.add_get_credentials_imds_response(creds)
+
+        result = InstanceMetadataFetcher()._retrieve_iam_role_credentials()
+
+        self.assertEqual(result.reason, 'IMDS response did not contain: Token')
+        self.assertNotIn(creds['SecretAccessKey'], result.reason)
+
+    def test_public_retrieve_returns_plain_dict_when_empty(self):
+        self.add_get_token_imds_response(token='token')
+        self.add_get_role_name_imds_response()
+        self.add_get_credentials_imds_response({'Code': 'X', 'Message': 'Y'})
+
+        result = InstanceMetadataFetcher().retrieve_iam_role_credentials()
+
+        self.assertIs(type(result), dict)
+        self.assertEqual(result, {})
+
     def test_empty_response_for_role_name_is_retried(self):
         # Response for role name that have a non 200 status code should
         # be retried.
@@ -3649,6 +3697,40 @@ class TestSSOTokenLoader(unittest.TestCase):
         self.cache[self.cache_key] = {}
         with self.assertRaises(SSOTokenLoadError):
             self.loader(self.start_url)
+
+    def test_malformed_cached_token_raises_load_error(self):
+        malformed = {
+            'not a dict': ['accessToken'],
+            'expiration not a string': {
+                'accessToken': self.access_token,
+                'expiresAt': 123,
+            },
+            'expiration not a timestamp': {
+                'accessToken': self.access_token,
+                'expiresAt': 'soon',
+            },
+        }
+        for case, token in malformed.items():
+            with self.subTest(case=case):
+                self.cache[self.cache_key] = token
+                with self.assertRaises(SSOTokenLoadError):
+                    self.loader(self.start_url)
+
+    def test_cached_token_that_is_not_valid_json_raises_load_error(self):
+        tempdir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tempdir)
+        cache = JSONFileCache(tempdir)
+        with open(os.path.join(tempdir, f'{self.cache_key}.json'), 'w') as f:
+            f.write('{not json')
+        with self.assertRaises(SSOTokenLoadError):
+            SSOTokenLoader(cache=cache)(self.start_url)
+
+    def test_can_load_token_with_datetime_expiration(self):
+        self.cached_token['expiresAt'] = datetime.datetime(
+            2002, 10, 18, tzinfo=tzutc()
+        )
+        self.cache[self.cache_key] = self.cached_token
+        self.assertEqual(self.loader(self.start_url), self.cached_token)
 
     def test_can_save_token(self):
         self.loader.save_token(self.start_url, self.cached_token)
