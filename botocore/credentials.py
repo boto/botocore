@@ -2827,6 +2827,10 @@ class SSOCredentialFetcher(CachedCredentialFetcher):
             expiration = dateutil.parser.parse(token_dict['expiresAt'])
             remaining = total_seconds(expiration - self._time_fetcher())
             if remaining <= 0:
+                logger.info(
+                    "Unable to refresh SSO token: token expired and refresh "
+                    "requires an sso_session configuration"
+                )
                 raise _ExpiredLegacySSOTokenError()
 
         kwargs = {
