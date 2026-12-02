@@ -2067,6 +2067,40 @@ class TestInstanceMetadataProvider(BaseEnvVar):
         ):
             provider.load()
 
+    def test_refresh_reports_why_imds_returned_no_credentials(self):
+        fetcher = InstanceMetadataFetcher()
+        no_credentials = botocore.utils._IMDSCredentialsUnavailable(
+            'IMDS request failed after 1 attempts, last failure: HTTP 500'
+        )
+        with mock.patch.object(
+            fetcher,
+            '_retrieve_iam_role_credentials',
+            side_effect=[self._expired_imds_metadata(), no_credentials],
+        ):
+            refresh = (
+                credentials.InstanceMetadataProvider(iam_role_fetcher=fetcher)
+                .load()
+                ._refresh_using
+            )
+            with self.assertRaisesRegex(
+                botocore.exceptions.CredentialRetrievalError, 'HTTP 500'
+            ):
+                refresh()
+
+    def test_refresh_returns_empty_result_without_a_reason(self):
+        fetcher = InstanceMetadataFetcher()
+        with mock.patch.object(
+            fetcher,
+            '_retrieve_iam_role_credentials',
+            side_effect=[self._expired_imds_metadata(), {}],
+        ):
+            refresh = (
+                credentials.InstanceMetadataProvider(iam_role_fetcher=fetcher)
+                .load()
+                ._refresh_using
+            )
+            self.assertEqual(refresh(), {})
+
     def test_provider_skips_expiration_extension_for_botocore_fetcher(self):
         fetcher = InstanceMetadataFetcher()
         retrieve = mock.patch.object(

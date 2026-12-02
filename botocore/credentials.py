@@ -1626,9 +1626,28 @@ class InstanceMetadataProvider(CredentialProvider):
         # have it. When the expiry is hit, the credentials will auto-refresh
         # themselves.
         creds = _ResilientRefreshableCredentials.create_from_metadata(
-            metadata, method=self.METHOD, refresh_using=retrieve_credentials
+            metadata,
+            method=self.METHOD,
+            refresh_using=self._get_refresh_callback(retrieve_credentials),
         )
         return creds
+
+    def _get_refresh_callback(self, retrieve_credentials):
+        if not self._uses_default_retrieve():
+            return retrieve_credentials
+
+        def refresh():
+            # Raise why IMDS credentials were unavailable, so the failed-refresh
+            # warning shows it.
+            credentials = retrieve_credentials()
+            reason = getattr(credentials, 'reason', None)
+            if not credentials and reason:
+                raise CredentialRetrievalError(
+                    provider=self.METHOD, error_msg=reason
+                )
+            return credentials
+
+        return refresh
 
     def _get_credential_retriever(self):
         fetcher = self._role_fetcher
