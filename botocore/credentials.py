@@ -1063,7 +1063,9 @@ class _ResilientRefreshableCredentials(RefreshableCredentials):
         if not self._refresh_lock.acquire(False):
             # If the lock is held, a refresh or another invalidation may be in
             # progress. Don't block, but record the rejected key so an in-flight
-            # refresh can detect if it returns the same credentials.
+            # refresh can detect if it returns the same credentials. A rejection
+            # recorded after that refresh has checked the key doesn't affect it.
+            # The next rejected request invalidates the new credentials.
             if self._access_key == access_key:
                 self._invalidated_access_key = access_key
                 self._invalidate_cached_provider_credentials(access_key)
