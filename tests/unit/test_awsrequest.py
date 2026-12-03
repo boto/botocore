@@ -32,8 +32,8 @@ from botocore.awsrequest import (
     prepare_request_dict,
 )
 from botocore.compat import file_type
-from botocore.httpchecksum import AwsChunkedWrapper, Crc32Checksum
 from botocore.exceptions import UnseekableStreamError
+from botocore.httpchecksum import AwsChunkedWrapper, Crc32Checksum
 from tests import mock, unittest
 
 
