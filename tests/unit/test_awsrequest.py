@@ -24,6 +24,7 @@ from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
 from botocore.awsrequest import (
     AWSHTTPConnection,
     AWSHTTPSConnection,
+    AWSPreparedRequest,
     AWSRequest,
     AWSResponse,
     HeadersDict,
@@ -31,6 +32,7 @@ from botocore.awsrequest import (
     prepare_request_dict,
 )
 from botocore.compat import file_type
+from botocore.httpchecksum import AwsChunkedWrapper, Crc32Checksum
 from botocore.exceptions import UnseekableStreamError
 from tests import mock, unittest
 
@@ -241,6 +243,30 @@ class TestAWSRequest(unittest.TestCase):
             self.prepared_request.reset_stream()
             # the stream should be reset
             self.assertEqual(body.tell(), 0)
+
+    def test_reset_stream_returns_to_initial_position(self):
+        body = io.BytesIO(b'XXhello')
+        body.seek(2)
+        request = AWSPreparedRequest(
+            'PUT', 'https://example.com', {}, body, False
+        )
+        self.assertEqual(request.body.read(), b'hello')
+        request.reset_stream()
+        self.assertEqual(body.tell(), 2)
+        self.assertEqual(request.body.read(), b'hello')
+
+    def test_reset_stream_returns_to_initial_position_chunked_body(self):
+        body = io.BytesIO(b'XXhello')
+        body.seek(2)
+        wrapper = AwsChunkedWrapper(body, checksum_cls=Crc32Checksum)
+        request = AWSPreparedRequest(
+            'PUT', 'https://example.com', {}, wrapper, False
+        )
+        first = request.body.read()
+        request.reset_stream()
+        self.assertEqual(body.tell(), 2)
+        self.assertEqual(request.body.read(), first)
+        self.assertTrue(first.startswith(b'5\r\nhello\r\n'))
 
     def test_cannot_reset_stream_raises_error(self):
         contents = b'foobarbaz'
