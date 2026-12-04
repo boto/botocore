@@ -10,8 +10,10 @@
 # distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF
 # ANY KIND, either express or implied. See the License for the specific
 # language governing permissions and limitations under the License.
+import ctypes
 import io
 import unittest
+from array import array
 from io import BytesIO
 
 import pytest
@@ -962,6 +964,34 @@ class TestStreamingChecksumBody(unittest.TestCase):
         # validates the checksum of the body contents read
         with self.assertRaises(FlexibleChecksumError):
             self.wrapper.readinto(chunk)
+
+    def test_readinto_typed_array_partial_read(self):
+        self.fake_body = BytesIO(b"abc")
+        self._make_wrapper("NSRBwg==")
+        buffer = array("I", [0, 0])
+        self.assertEqual(3, self.wrapper.readinto(buffer))
+        # Reaching EOF validates the checksum of exactly the 3 bytes read
+        self.assertEqual(0, self.wrapper.readinto(buffer))
+
+    def test_readinto_typed_array_partial_read_bad(self):
+        self.fake_body = BytesIO(b"abc")
+        self._make_wrapper("duorhq==")
+        buffer = array("I", [0, 0])
+        self.assertEqual(3, self.wrapper.readinto(buffer))
+        with self.assertRaises(FlexibleChecksumError):
+            self.wrapper.readinto(buffer)
+
+    def test_readinto_zero_dim_memoryview(self):
+        self.fake_body = BytesIO(b"abc")
+        self._make_wrapper("NSRBwg==")
+        buffer = memoryview(ctypes.c_uint32())
+        self.assertEqual(3, self.wrapper.readinto(buffer))
+        self.assertEqual(0, self.wrapper.readinto(buffer))
+
+    def test_readinto_zero_byte_multidimensional_buffer(self):
+        buffer = memoryview((ctypes.c_uint8 * 0 * 2)())
+        self.assertEqual(0, self.wrapper.readinto(buffer))
+        self.assertEqual(self.wrapper.checksum.b64digest(), "AAAAAA==")
 
     def test_readinto_zero_bytes(self):
         # Test that readinto returns 0 when 0 bytes are requested
