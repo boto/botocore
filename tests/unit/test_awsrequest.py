@@ -876,6 +876,36 @@ class TestHeadersDict(unittest.TestCase):
         self.assertIn(('FOO', 'bar'), headers_items)
         self.assertIn(('dead', 'beef'), headers_items)
 
+    def test_overwrite_preserves_original_key_casing(self):
+        self.headers['Content-Type'] = 'text/plain'
+        self.headers['content-type'] = 'application/json'
+        self.assertEqual(list(self.headers), ['Content-Type'])
+        self.assertEqual(
+            list(self.headers.items()), [('Content-Type', 'application/json')]
+        )
+        self.assertEqual(
+            repr(self.headers), "{'Content-Type': 'application/json'}"
+        )
+
+    def test_contains_and_items_view(self):
+        self.headers['Host'] = 'example.com'
+        self.assertIn('host', self.headers)
+        self.assertNotIn('missing', self.headers)
+        self.assertNotIn(None, self.headers)
+        self.assertEqual(len(self.headers.items()), 1)
+        self.assertIn(('host', 'example.com'), self.headers.items())
+
+    def test_copy_isolation(self):
+        self.headers['Host'] = 'example.com'
+        copied = self.headers.copy()
+        copied['Host'] = 'other.example.com'
+        copied['X-New'] = '1'
+        self.assertEqual(self.headers['Host'], 'example.com')
+        self.assertNotIn('X-New', self.headers)
+        copied2 = HeadersDict(self.headers)
+        copied2['Host'] = 'third.example.com'
+        self.assertEqual(self.headers['Host'], 'example.com')
+
 
 if __name__ == "__main__":
     unittest.main()

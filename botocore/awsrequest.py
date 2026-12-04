@@ -13,7 +13,7 @@
 # language governing permissions and limitations under the License.
 import functools
 import logging
-from collections.abc import Mapping
+from collections.abc import ItemsView, Mapping
 
 import urllib3.util
 from urllib3.connection import HTTPConnection, VerifiedHTTPSConnection
@@ -595,22 +595,9 @@ class AWSResponse:
             return self.content.decode('utf-8')
 
 
-class _HeaderKey:
-    def __init__(self, key):
-        self._key = key
-        self._lower = key.lower()
-
-    def __hash__(self):
-        return hash(self._lower)
-
-    def __eq__(self, other):
-        return isinstance(other, _HeaderKey) and self._lower == other._lower
-
-    def __str__(self):
-        return self._key
-
-    def __repr__(self):
-        return repr(self._key)
+class _HeadersItemsView(ItemsView):
+    def __iter__(self):
+        return iter(self._mapping._dict.values())
 
 
 class HeadersDict(MutableMapping):
@@ -618,25 +605,52 @@ class HeadersDict(MutableMapping):
 
     def __init__(self, *args, **kwargs):
         self._dict = {}
-        self.update(*args, **kwargs)
+        if len(args) == 1 and isinstance(args[0], HeadersDict) and not kwargs:
+            self._dict = args[0]._dict.copy()
+        elif args or kwargs:
+            self.update(*args, **kwargs)
 
     def __setitem__(self, key, value):
-        self._dict[_HeaderKey(key)] = value
+        lower = key.lower()
+        existing = self._dict.get(lower)
+        self._dict[lower] = (
+            existing[0] if existing is not None else key,
+            value,
+        )
 
     def __getitem__(self, key):
-        return self._dict[_HeaderKey(key)]
+        try:
+            return self._dict[key.lower()][1]
+        except KeyError:
+            raise KeyError(key) from None
 
     def __delitem__(self, key):
-        del self._dict[_HeaderKey(key)]
+        try:
+            del self._dict[key.lower()]
+        except KeyError:
+            raise KeyError(key) from None
+
+    def __contains__(self, key):
+        try:
+            return key.lower() in self._dict
+        except AttributeError:
+            return False
 
     def __iter__(self):
-        return (str(key) for key in self._dict)
+        return (k for k, _ in self._dict.values())
 
     def __len__(self):
         return len(self._dict)
 
+    def items(self):
+        return _HeadersItemsView(self)
+
     def __repr__(self):
-        return repr(self._dict)
+        return repr(dict(self._dict.values()))
 
     def copy(self):
-        return HeadersDict(self.items())
+        rv = self.__class__()
+        rv._dict = self._dict.copy()
+        return rv
+
+    __copy__ = copy
