@@ -1,0 +1,5 @@
+{
+  "type": "bugfix",
+  "category": "Retries",
+  "description": "Rewind streaming request bodies to their initial position instead of position 0 when a request is retried."
+}
