@@ -11,8 +11,8 @@
 # ANY KIND, either express or implied. See the License for the specific
 # language governing permissions and limitations under the License.
 import datetime
-import shutil
 from io import BytesIO
+from shutil import copyfileobj
 
 from dateutil.tz import tzutc
 from urllib3 import HTTPResponse
@@ -120,7 +120,7 @@ class TestStreamWrapper(unittest.TestCase):
     def test_streaming_body_copyfileobj_validates_length(self):
         stream = response.StreamingBody(BytesIO(b'hello'), 6)
         with self.assertRaises(IncompleteReadError):
-            shutil.copyfileobj(stream, BytesIO(), length=-1)
+            copyfileobj(stream, BytesIO(), length=-1)
 
     def test_streaming_body_negative_http_read_validates_length(self):
         raw_stream = HTTPResponse(
