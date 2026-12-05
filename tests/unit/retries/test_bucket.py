@@ -1,6 +1,6 @@
 from botocore.exceptions import CapacityNotAvailableError
 from botocore.retries import bucket
-from tests import unittest
+from tests import mock, unittest
 
 
 class FakeClock(bucket.Clock):
@@ -13,6 +13,28 @@ class FakeClock(bucket.Clock):
 
     def current_time(self):
         return self.timestamp_sequences.pop(0)
+
+
+class TestClock(unittest.TestCase):
+    @mock.patch.object(bucket, 'time')
+    def test_elapsed_time_when_wall_clock_moves_back(self, mock_time):
+        mock_time.time.side_effect = [100, 70]
+        mock_time.monotonic.side_effect = [10, 10.25]
+        clock = bucket.Clock()
+        start = clock.current_time()
+        self.assertEqual(clock.current_time() - start, 0.25)
+
+    @mock.patch.object(bucket, 'time')
+    def test_bucket_keeps_capacity_when_wall_clock_moves_back(self, mock_time):
+        mock_time.time.side_effect = [100, 101, 71]
+        mock_time.monotonic.side_effect = [10, 11, 11]
+        token_bucket = bucket.TokenBucket(max_rate=2, clock=bucket.Clock())
+        token_bucket.acquire(1, block=False)
+        self.assertEqual(token_bucket.available_capacity, 1)
+
+        # Refill at the same rate after only the wall clock has changed.
+        token_bucket.max_rate = 2
+        self.assertEqual(token_bucket.available_capacity, 1)
 
 
 class TestTokenBucket(unittest.TestCase):
