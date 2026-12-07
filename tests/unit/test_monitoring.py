@@ -964,6 +964,16 @@ class TestCSMSerializer(unittest.TestCase):
             long_error_message[:max_error_message_length],
         )
 
+    def test_truncate_logs_max_length_before_text(self):
+        long_text = 'a' * 10
+        with mock.patch('botocore.monitoring.logger') as mock_logger:
+            self.serializer._truncate(long_text, 5)
+        mock_logger.debug.assert_called_once_with(
+            'Truncating following value to maximum length of %s: %s',
+            5,
+            long_text,
+        )
+
 
 class TestSocketPublisher(unittest.TestCase):
     def setUp(self):

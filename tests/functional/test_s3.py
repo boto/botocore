@@ -495,9 +495,9 @@ class TestS3200ErrorResponse(BaseS3OperationTest):
             b"<Message>Please reduce your request rate.</Message>"
             b"</Error>"
         )
-        # Populate 5 attempts for SlowDown to validate
-        # we reached four max retries and raised an exception.
-        for i in range(5):
+        # Populate 3 attempts for SlowDown to validate
+        # we reached two max retries and raised an exception.
+        for i in range(3):
             self.http_stubber.add_response(status=200, body=error_body)
         with self.assertRaises(botocore.exceptions.ClientError) as context:
             self.client.copy_object(
@@ -505,7 +505,7 @@ class TestS3200ErrorResponse(BaseS3OperationTest):
                 CopySource="other-bucket/test.txt",
                 Key="test.txt",
             )
-        self.assertEqual(len(self.http_stubber.requests), 5)
+        self.assertEqual(len(self.http_stubber.requests), 3)
         self.assertEqual(
             context.exception.response["ResponseMetadata"]["HTTPStatusCode"],
             500,
@@ -2285,6 +2285,32 @@ class TestGeneratePresigned(BaseS3OperationTest):
             "get_object", {"Bucket": "mybucket", "Key": "mykey"}
         )
         self.assert_is_v2_presigned_url(url)
+
+    def test_presign_uses_v4_for_get_part_in_us_east_1(self):
+        client = self.session.create_client("s3", "us-east-1")
+        url = client.generate_presigned_url(
+            "get_part",
+            {
+                "Bucket": "mybucket",
+                "Key": "mykey",
+                "UploadId": "my-upload-id",
+                "PartNumber": 1,
+            },
+        )
+        self.assertIn("Algorithm=AWS4-HMAC-SHA256", url)
+
+    def test_presign_uses_v4_for_get_part_in_aws_global(self):
+        client = self.session.create_client("s3", "aws-global")
+        url = client.generate_presigned_url(
+            "get_part",
+            {
+                "Bucket": "mybucket",
+                "Key": "mykey",
+                "UploadId": "my-upload-id",
+                "PartNumber": 1,
+            },
+        )
+        self.assertIn("Algorithm=AWS4-HMAC-SHA256", url)
 
 
 CHECKSUM_TEST_CASES = [
