@@ -232,7 +232,7 @@ class TestS3StartingTokenKeys(BaseSessionTest):
         )
         self.http_stubber = ClientHTTPStubber(self.client)
 
-    def test_starting_token_cannot_override_bucket(self):
+    def _paginate_with_token(self, token_dict, **kwargs):
         body = (
             b'<?xml version="1.0" encoding="UTF-8"?>'
             b'<ListBucketResult '
@@ -242,21 +242,31 @@ class TestS3StartingTokenKeys(BaseSessionTest):
             b'</ListBucketResult>'
         )
         self.http_stubber.add_response(body=body)
-        token = TokenEncoder().encode(
-            {'ContinuationToken': None, 'Bucket': 'otherbucket'}
-        )
+        token = TokenEncoder().encode(token_dict)
         paginator = self.client.get_paginator('list_objects_v2')
         with self.http_stubber:
             list(
                 paginator.paginate(
                     Bucket='mybucket',
                     PaginationConfig={'StartingToken': token},
+                    **kwargs,
                 )
             )
         self.assertEqual(len(self.http_stubber.requests), 1)
-        url = self.http_stubber.requests[0].url
+        return self.http_stubber.requests[0].url
+
+    def test_starting_token_cannot_override_bucket(self):
+        url = self._paginate_with_token(
+            {'ContinuationToken': None, 'Bucket': 'otherbucket'}
+        )
         self.assertIn('mybucket', url)
         self.assertNotIn('otherbucket', url)
+
+    def test_starting_token_cannot_remove_prefix(self):
+        url = self._paginate_with_token(
+            {'ContinuationToken': None, 'Prefix': None}, Prefix='logs/'
+        )
+        self.assertIn('prefix=logs%2F', url)
 
 
 @pytest.mark.parametrize(

@@ -553,14 +553,16 @@ class PageIterator:
         # is dropped. Both the decoder and the deprecated parser return a
         # dict here, because a token that decodes to a JSON list fails in
         # TokenDecoder.decode and falls back to the deprecated parser.
-        unknown = [key for key in next_token if key not in self._input_token]
+        filtered = {}
+        unknown = []
+        for key, value in next_token.items():
+            if key in self._input_token:
+                filtered[key] = value
+            else:
+                unknown.append(key)
         if unknown:
             log.debug("Ignoring unknown keys in starting token: %s", unknown)
-        return {
-            key: value
-            for key, value in next_token.items()
-            if key in self._input_token
-        }
+        return filtered
 
     def _parse_starting_token_deprecated(self):
         """
