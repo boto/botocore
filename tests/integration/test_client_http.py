@@ -218,11 +218,78 @@ class TestClientHTTPBehavior(unittest.TestCase):
                 while body.read(5):
                     pass
 
+    def test_truncated_non_streaming_body_raises_connection_closed(self):
+        config = Config(retries={'max_attempts': 0}, region_name='us-weast-2')
+        client = self.session.create_client(
+            'ec2', endpoint_url=self.localhost, config=config
+        )
+
+        class TruncatedHandler(SimpleHandler):
+            event = threading.Event()
+            msg = b'a' * 10
+
+            def get_length(self):
+                return len(self.msg) * 2
+
+            def get_body(self):
+                return self.msg
+
+            def do_POST(self):
+                _drain_request_body(self)
+                super().do_POST()
+
+        with background(run_server, args=(TruncatedHandler, self.port)):
+            TruncatedHandler.event.wait(timeout=60)
+            with self.assertRaises(ConnectionClosedError):
+                client.describe_regions()
+
+    def test_truncated_non_streaming_body_is_retried(self):
+        config = Config(
+            retries={'mode': 'standard', 'max_attempts': 2},
+            region_name='us-weast-2',
+        )
+        client = self.session.create_client(
+            'ec2', endpoint_url=self.localhost, config=config
+        )
+        valid_body = (
+            b'<DescribeRegionsResponse '
+            b'xmlns="http://ec2.amazonaws.com/doc/2016-11-15/">'
+            b'<regionInfo/></DescribeRegionsResponse>'
+        )
+
+        class TruncateOnceHandler(SimpleHandler):
+            event = threading.Event()
+            request_count = 0
+
+            def do_POST(self):
+                _drain_request_body(self)
+                TruncateOnceHandler.request_count += 1
+                if TruncateOnceHandler.request_count == 1:
+                    body = valid_body[:10]
+                else:
+                    body = valid_body
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(valid_body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        with background(run_server, args=(TruncateOnceHandler, self.port, 2)):
+            TruncateOnceHandler.event.wait(timeout=60)
+            client.describe_regions()
+        self.assertEqual(TruncateOnceHandler.request_count, 2)
+
 
 def unused_port():
     with contextlib.closing(socket.socket()) as sock:
         sock.bind(('127.0.0.1', 0))
         return sock.getsockname()[1]
+
+
+def _drain_request_body(handler):
+    # Avoid a TCP reset on close, which would mask the behavior under test.
+    length = int(handler.headers.get('Content-Length', 0))
+    if length:
+        handler.rfile.read(length)
 
 
 class SimpleHandler(BaseHTTPRequestHandler):
@@ -316,12 +383,15 @@ def background(target, args=(), timeout=60):
             raise BackgroundTaskFailed(msg)
 
 
-def run_server(handler, port):
+def run_server(handler, port, num_requests=1):
     address = ('', port)
     httpd = socketserver.TCPServer(address, handler, bind_and_activate=False)
     httpd.allow_reuse_address = True
     httpd.server_bind()
     httpd.server_activate()
+    if num_requests > 1:
+        httpd.timeout = 5
     handler.event.set()
-    httpd.handle_request()
+    for _ in range(num_requests):
+        httpd.handle_request()
     httpd.server_close()
