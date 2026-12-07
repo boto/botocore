@@ -545,7 +545,22 @@ class PageIterator:
                 del next_token['boto_truncate_amount']
         except (ValueError, TypeError):
             next_token, index = self._parse_starting_token_deprecated()
-        return next_token, index
+        return self._filter_starting_token_keys(next_token), index
+
+    def _filter_starting_token_keys(self, next_token):
+        # Only the paginator's input tokens may be injected into the
+        # operation's kwargs. Any other key in a decoded starting token
+        # is dropped. Both the decoder and the deprecated parser return a
+        # dict here, because a token that decodes to a JSON list fails in
+        # TokenDecoder.decode and falls back to the deprecated parser.
+        unknown = [key for key in next_token if key not in self._input_token]
+        if unknown:
+            log.debug("Ignoring unknown keys in starting token: %s", unknown)
+        return {
+            key: value
+            for key, value in next_token.items()
+            if key in self._input_token
+        }
 
     def _parse_starting_token_deprecated(self):
         """
