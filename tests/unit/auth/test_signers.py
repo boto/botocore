@@ -14,6 +14,7 @@
 # language governing permissions and limitations under the License.
 import base64
 import datetime
+import hashlib
 import io
 import json
 import time
@@ -636,6 +637,55 @@ class TestSigV4(unittest.TestCase):
         auth.add_auth(request)
         sha_header = request.headers['X-Amz-Content-SHA256']
         self.assertEqual(sha_header, 'UNSIGNED-PAYLOAD')
+
+    def test_payload_signed_over_http_even_if_disabled_in_context(self):
+        body = b'payload over plain http'
+        request = AWSRequest()
+        request.data = body
+        request.url = 'http://amazonaws.com'
+        request.context['payload_signing_enabled'] = False
+        request.method = 'PUT'
+        auth = self.create_signer()
+        auth.add_auth(request)
+        self.assertNotIn('X-Amz-Content-SHA256', request.headers)
+        canonical_request = auth.canonical_request(request)
+        self.assertTrue(
+            canonical_request.endswith(hashlib.sha256(body).hexdigest())
+        )
+
+    def test_seekable_payload_signed_over_http_even_if_disabled(self):
+        body = b'payload over plain http'
+        stream = io.BytesIO(b'xx' + body)
+        stream.seek(2)
+        request = AWSRequest()
+        request.data = stream
+        request.url = 'http://amazonaws.com'
+        request.context['payload_signing_enabled'] = False
+        request.method = 'PUT'
+        auth = self.create_signer()
+        auth.add_auth(request)
+        self.assertNotIn('X-Amz-Content-SHA256', request.headers)
+        canonical_request = auth.canonical_request(request)
+        self.assertTrue(
+            canonical_request.endswith(hashlib.sha256(body).hexdigest())
+        )
+        self.assertEqual(stream.tell(), 2)
+
+    def test_stale_unsigned_payload_header_removed_over_http(self):
+        body = b'payload over plain http'
+        request = AWSRequest()
+        request.data = body
+        request.url = 'http://amazonaws.com'
+        request.headers['X-Amz-Content-SHA256'] = 'UNSIGNED-PAYLOAD'
+        request.context['payload_signing_enabled'] = False
+        request.method = 'PUT'
+        auth = self.create_signer()
+        auth.add_auth(request)
+        self.assertNotIn('X-Amz-Content-SHA256', request.headers)
+        canonical_request = auth.canonical_request(request)
+        self.assertTrue(
+            canonical_request.endswith(hashlib.sha256(body).hexdigest())
+        )
 
     def test_collapse_multiple_spaces(self):
         auth = self.create_signer()
