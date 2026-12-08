@@ -1048,6 +1048,10 @@ class HmacV1QueryAuth(HmacV1Auth):
     """
 
     DEFAULT_EXPIRES = 3600
+    _SSEC_HEADER_PREFIXES = (
+        'x-amz-server-side-encryption-customer-',
+        'x-amz-copy-source-server-side-encryption-customer-',
+    )
 
     def __init__(self, credentials, expires=DEFAULT_EXPIRES):
         self.credentials = credentials
@@ -1067,6 +1071,10 @@ class HmacV1QueryAuth(HmacV1Auth):
             # Date header.
             if header_key == 'Date':
                 query_dict['Expires'] = request.headers['Date']
+            # SSE-C headers are not added to the query string. They are
+            # still signed and must be sent as request headers.
+            elif lk.startswith(self._SSEC_HEADER_PREFIXES):
+                continue
             # We only want to include relevant headers in the query string.
             # These can be anything that starts with x-amz, is Content-MD5,
             # or is Content-Type.
