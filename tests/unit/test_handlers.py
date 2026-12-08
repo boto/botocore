@@ -33,6 +33,7 @@ from botocore.docs.example import RequestExampleDocumenter
 from botocore.docs.params import RequestParamsDocumenter
 from botocore.exceptions import (
     AliasConflictParameterError,
+    InvalidRegionError,
     MD5UnavailableError,
     ParamValidationError,
 )
@@ -265,6 +266,118 @@ class TestHandlers(BaseSessionTest):
         # We should also populate the DestinationRegion with the
         # region_name of the endpoint object.
         self.assertEqual(params['DestinationRegion'], 'us-east-1')
+
+    def _make_presign_request_signer(self, service_name):
+        # RequestSigner only holds a weak reference to the emitter.
+        self._presign_event_emitter = HierarchicalEmitter()
+        return RequestSigner(
+            ServiceId(service_name),
+            'us-east-1',
+            service_name,
+            'v4',
+            Credentials('key', 'secret'),
+            self._presign_event_emitter,
+        )
+
+    def _make_presign_request_dict(self, service_name, params):
+        return {
+            'body': params,
+            'url': f'https://{service_name}.us-east-1.amazonaws.com',
+            'method': 'POST',
+            'headers': {},
+            'context': {},
+        }
+
+    _INVALID_SOURCE_REGIONS = [
+        'attacker.example.org/x',
+        'us-west-2.evil.com',
+        'evil.com#',
+        'a@b',
+        'us-west-2/../x',
+        'us west 2',
+        '',
+        None,
+        123,
+    ]
+
+    def test_inject_presigned_url_ec2_rejects_invalid_source_region(self):
+        operation_model = mock.Mock()
+        operation_model.name = 'CopySnapshot'
+        request_signer = self._make_presign_request_signer('ec2')
+        for source_region in self._INVALID_SOURCE_REGIONS:
+            with self.subTest(source_region=source_region):
+                params = {'SourceRegion': source_region}
+                request_dict = self._make_presign_request_dict('ec2', params)
+                with mock.patch.object(
+                    request_signer, 'generate_presigned_url'
+                ) as presign:
+                    with self.assertRaises(InvalidRegionError):
+                        handlers.inject_presigned_url_ec2(
+                            request_dict, request_signer, operation_model
+                        )
+                presign.assert_not_called()
+                self.assertNotIn('PresignedUrl', params)
+
+    def test_inject_presigned_url_rds_rejects_invalid_source_region(self):
+        operation_model = mock.Mock()
+        operation_model.name = 'CopyDBSnapshot'
+        request_signer = self._make_presign_request_signer('rds')
+        for source_region in self._INVALID_SOURCE_REGIONS:
+            with self.subTest(source_region=source_region):
+                params = {'SourceRegion': source_region}
+                request_dict = self._make_presign_request_dict('rds', params)
+                with mock.patch.object(
+                    request_signer, 'generate_presigned_url'
+                ) as presign:
+                    with self.assertRaises(InvalidRegionError):
+                        handlers.inject_presigned_url_rds(
+                            request_dict, request_signer, operation_model
+                        )
+                presign.assert_not_called()
+                self.assertNotIn('PreSignedUrl', params)
+
+    def test_inject_presigned_url_accepts_valid_source_regions(self):
+        operation_model = mock.Mock()
+        operation_model.name = 'CopyDBSnapshot'
+        request_signer = self._make_presign_request_signer('rds')
+        for source_region in ['us-west-2', 'us-gov-west-1', 'eu-isoe-west-1']:
+            with self.subTest(source_region=source_region):
+                params = {'SourceRegion': source_region}
+                request_dict = self._make_presign_request_dict('rds', params)
+                handlers.inject_presigned_url_rds(
+                    request_dict, request_signer, operation_model
+                )
+                self.assertIn(
+                    f'https://rds.{source_region}.amazonaws.com?',
+                    params['PreSignedUrl'],
+                )
+
+    def test_user_presigned_url_skips_source_region_validation(self):
+        operation_model = mock.Mock()
+        operation_model.name = 'CopyDBSnapshot'
+        request_signer = self._make_presign_request_signer('rds')
+        params = {
+            'SourceRegion': 'attacker.example.org/x',
+            'PreSignedUrl': 'https://example.com',
+        }
+        request_dict = self._make_presign_request_dict('rds', params)
+        handlers.inject_presigned_url_rds(
+            request_dict, request_signer, operation_model
+        )
+        self.assertEqual(params['PreSignedUrl'], 'https://example.com')
+        self.assertNotIn('SourceRegion', params)
+
+        operation_model.name = 'CopySnapshot'
+        request_signer = self._make_presign_request_signer('ec2')
+        params = {
+            'SourceRegion': 'attacker.example.org/x',
+            'PresignedUrl': 'https://example.com',
+        }
+        request_dict = self._make_presign_request_dict('ec2', params)
+        handlers.inject_presigned_url_ec2(
+            request_dict, request_signer, operation_model
+        )
+        self.assertEqual(params['PresignedUrl'], 'https://example.com')
 
     def test_use_event_operation_name(self):
         operation_model = mock.Mock()
