@@ -23,6 +23,7 @@ import botocore.auth
 import botocore.credentials
 from botocore.awsrequest import AWSRequest
 from botocore.compat import HTTPHeaders, parse_qs, urlsplit
+from botocore.exceptions import UnseekableStreamError
 from tests import mock, unittest
 
 
@@ -686,6 +687,20 @@ class TestSigV4(unittest.TestCase):
         self.assertTrue(
             canonical_request.endswith(hashlib.sha256(body).hexdigest())
         )
+
+    def test_unseekable_payload_over_http_raises_error(self):
+        class UnseekableStream:
+            def read(self, amt=-1):
+                return b''
+
+        request = AWSRequest()
+        request.data = UnseekableStream()
+        request.url = 'http://amazonaws.com'
+        request.context['payload_signing_enabled'] = False
+        request.method = 'PUT'
+        auth = self.create_signer()
+        with self.assertRaises(UnseekableStreamError):
+            auth.add_auth(request)
 
     def test_collapse_multiple_spaces(self):
         auth = self.create_signer()

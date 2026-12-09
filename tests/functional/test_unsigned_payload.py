@@ -13,7 +13,17 @@
 from botocore.auth import UNSIGNED_PAYLOAD, SigV4Auth
 from botocore.awsrequest import AWSRequest
 from botocore.credentials import Credentials
+from botocore.exceptions import UnseekableStreamError
 from tests import BaseSessionTest, ClientHTTPStubber
+
+
+class UnseekableStream:
+    def __init__(self, data):
+        self._data = data
+
+    def read(self, amt=-1):
+        data, self._data = self._data, b''
+        return data
 
 
 def _to_str(value):
@@ -77,6 +87,22 @@ class TestUnsignedBodyOperations(BaseSessionTest):
     def test_unsigned_payload_over_https(self):
         request = self._send_put_object(
             'https://data.mediastore.us-east-1.amazonaws.com', b'body'
+        )
+        self.assertEqual(
+            _to_str(request.headers['X-Amz-Content-SHA256']), UNSIGNED_PAYLOAD
+        )
+
+    def test_unseekable_payload_over_http_raises_error(self):
+        with self.assertRaises(UnseekableStreamError):
+            self._send_put_object(
+                'http://data.mediastore.us-east-1.amazonaws.com',
+                UnseekableStream(b'body'),
+            )
+
+    def test_unseekable_payload_unsigned_over_https(self):
+        request = self._send_put_object(
+            'https://data.mediastore.us-east-1.amazonaws.com',
+            UnseekableStream(b'body'),
         )
         self.assertEqual(
             _to_str(request.headers['X-Amz-Content-SHA256']), UNSIGNED_PAYLOAD
