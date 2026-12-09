@@ -2186,6 +2186,14 @@ class TestGeneratePresigned(BaseS3OperationTest):
         url = client.generate_presigned_url(ClientMethod="list_buckets")
         self.assertEqual("https://s3.amazonaws.com/", url)
 
+    def _assert_no_ssec_in_url(self, url, prefix):
+        qs = parse_qs(urlsplit(url).query)
+        for suffix in ("algorithm", "key", "key-md5"):
+            self.assertNotIn(f"{prefix}{suffix}", qs)
+        # base64 of "a" * 32, the SSECustomerKey value.
+        self.assertNotIn("YWFhYWFh", url)
+        self.assertIn("Signature", qs)
+
     def test_presign_url_with_ssec(self):
         config = Config(signature_version="s3")
         client = self.session.create_client("s3", "us-east-1", config=config)
@@ -2198,9 +2206,45 @@ class TestGeneratePresigned(BaseS3OperationTest):
                 "SSECustomerAlgorithm": "AES256",
             },
         )
-        # The md5 of the sse-c key will be injected when parameters are
-        # built so it should show up in the presigned url as well.
-        self.assertIn("x-amz-server-side-encryption-customer-key-md5=", url)
+        # SSE-C values are signed but must be sent as headers, so they
+        # are not put in the presigned url.
+        self._assert_no_ssec_in_url(
+            url, "x-amz-server-side-encryption-customer-"
+        )
+
+    def test_presign_url_with_ssec_default_config(self):
+        client = self.session.create_client("s3", "us-east-1")
+        url = client.generate_presigned_url(
+            ClientMethod="get_object",
+            Params={
+                "Bucket": "mybucket",
+                "Key": "mykey",
+                "SSECustomerKey": "a" * 32,
+                "SSECustomerAlgorithm": "AES256",
+            },
+        )
+        self.assertIn("AWSAccessKeyId=", url)
+        self._assert_no_ssec_in_url(
+            url, "x-amz-server-side-encryption-customer-"
+        )
+
+    def test_presign_url_with_copy_source_ssec(self):
+        config = Config(signature_version="s3")
+        client = self.session.create_client("s3", "us-east-1", config=config)
+        url = client.generate_presigned_url(
+            ClientMethod="copy_object",
+            Params={
+                "Bucket": "mybucket",
+                "Key": "mykey",
+                "CopySource": "otherbucket/otherkey",
+                "CopySourceSSECustomerKey": "a" * 32,
+                "CopySourceSSECustomerAlgorithm": "AES256",
+            },
+        )
+        self._assert_no_ssec_in_url(
+            url, "x-amz-copy-source-server-side-encryption-customer-"
+        )
+        self.assertIn("x-amz-copy-source=", url)
 
     def test_presign_s3_accelerate(self):
         config = Config(

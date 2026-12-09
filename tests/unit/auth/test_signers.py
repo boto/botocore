@@ -823,6 +823,55 @@ class TestS3SigV2Presign(BasePresignTest):
             query_string['Signature'], 'ZRSgywstwIruKLTLt/Bcrf9H1K4='
         )
 
+    def test_presign_excludes_ssec_headers_but_signs_them(self):
+        ssec_headers = {
+            'x-amz-server-side-encryption-customer-algorithm': 'AES256',
+            'x-amz-server-side-encryption-customer-key': 'c2VjcmV0a2V5',
+            'x-amz-server-side-encryption-customer-key-MD5': 'bWQ1',
+            'x-amz-copy-source-server-side-encryption-customer-algorithm': (
+                'AES256'
+            ),
+            'x-amz-copy-source-server-side-encryption-customer-key': (
+                'Y29weWtleQ=='
+            ),
+            'x-amz-copy-source-server-side-encryption-customer-key-MD5': (
+                'Y21kNQ=='
+            ),
+        }
+        self.request.headers['x-amz-acl'] = 'read-only'
+        for name, value in ssec_headers.items():
+            self.request.headers[name] = value
+        self.auth.add_auth(self.request)
+        query_string = self.get_parsed_query_string(self.request)
+        for name, value in ssec_headers.items():
+            self.assertNotIn(name.lower(), query_string)
+            self.assertNotIn(value, self.request.url)
+        self.assertEqual(query_string['x-amz-acl'], 'read-only')
+
+        # The SSE-C headers are still part of the signature.
+        plain_request = AWSRequest()
+        plain_request.url = self.path
+        plain_request.method = 'GET'
+        plain_request.headers['x-amz-acl'] = 'read-only'
+        self.auth.add_auth(plain_request)
+        plain_query_string = self.get_parsed_query_string(plain_request)
+        self.assertNotEqual(
+            query_string['Signature'], plain_query_string['Signature']
+        )
+        header_request = AWSRequest()
+        header_request.url = self.path
+        header_request.method = 'GET'
+        header_request.headers['x-amz-acl'] = 'read-only'
+        for name, value in ssec_headers.items():
+            header_request.headers[name] = value
+        # The header signer uses the presigned Expires value as its Date.
+        header_auth = botocore.auth.HmacV1Auth(self.credentials)
+        header_auth._get_date = lambda: query_string['Expires']
+        expected = header_auth.get_signature(
+            'GET', urlsplit(self.path), header_request.headers
+        )
+        self.assertEqual(query_string['Signature'], expected)
+
 
 class TestSigV4Presign(BasePresignTest):
     maxDiff = None
