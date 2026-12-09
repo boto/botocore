@@ -17,7 +17,7 @@ import os
 import re
 from logging import NullHandler
 
-__version__ = '1.44.21'
+__version__ = '1.44.22'
 
 
 # Configure default logger to do nothing
