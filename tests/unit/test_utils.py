@@ -102,6 +102,7 @@ from botocore.utils import (
     switch_host_s3_accelerate,
     switch_to_virtual_host_style,
     validate_jmespath_for_set,
+    validate_region_name,
 )
 from tests import FreezeTime, RawResponse, create_session, mock, unittest
 
@@ -2269,6 +2270,50 @@ class TestS3RegionRedirector(unittest.TestCase):
         )
         with self.assertRaises(InvalidRegionError):
             self.redirector.get_bucket_region('foo', response)
+
+
+class TestValidateRegionName(unittest.TestCase):
+    def test_valid_region_names(self):
+        valid_regions = [
+            'us-east-1',
+            'us-west-2',
+            'eu-central-1',
+            'ap-northeast-1',
+            'custom-region-1',
+            'a',
+            'a' * 63,
+            '12345a',
+            'a12345',
+            None,
+        ]
+        for region in valid_regions:
+            try:
+                validate_region_name(region)
+            except InvalidRegionError:
+                self.fail(
+                    "validate_region_name unexpectedly raised "
+                    f"InvalidRegionError for {region!r}"
+                )
+
+    def test_invalid_region_names(self):
+        invalid_regions = [
+            '',
+            'us-east-1\n',
+            'us-east-1\r\n',
+            '\nus-east-1',
+            '12345',
+            '-us-east-1',
+            'us-east-1-',
+            'a' * 64,
+            'not.a.real#region',
+            'invalid region!',
+            'us_east_1',
+            'us..east',
+        ]
+        for region in invalid_regions:
+            with self.subTest(region=region):
+                with self.assertRaises(InvalidRegionError):
+                    validate_region_name(region)
 
 
 class TestArnParser(unittest.TestCase):
