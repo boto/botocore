@@ -29,7 +29,7 @@ from botocore.compat import (
     urlsplit,
     urlunsplit,
 )
-from botocore.exceptions import NoCredentialsError
+from botocore.exceptions import NoCredentialsError, UnseekableStreamError
 from botocore.useragent import register_feature_id
 from botocore.utils import percent_encode_sequence
 
@@ -105,12 +105,14 @@ class CrtSigV4Auth(BaseSigner):
             signed_body_header_type=body_header,
             expiration_in_seconds=self._expiration_in_seconds,
         )
-        crt_request = self._crt_request_from_aws_request(request)
+        crt_request = self._crt_request_from_aws_request(
+            request, hash_payload=explicit_payload is None
+        )
         future = awscrt.auth.aws_sign_request(crt_request, signing_config)
         future.result()
         self._apply_signing_changes(request, crt_request)
 
-    def _crt_request_from_aws_request(self, aws_request):
+    def _crt_request_from_aws_request(self, aws_request, hash_payload):
         url_parts = urlsplit(aws_request.url)
         crt_path = url_parts.path if url_parts.path else '/'
         if aws_request.params:
@@ -124,11 +126,14 @@ class CrtSigV4Auth(BaseSigner):
 
         crt_headers = awscrt.http.HttpHeaders(aws_request.headers.items())
 
-        # CRT requires body (if it exists) to be an I/O stream.
+        # CRT only reads the body to hash the payload, and requires it to
+        # be an I/O stream.
         crt_body_stream = None
-        if aws_request.body:
+        if hash_payload and aws_request.body:
             if hasattr(aws_request.body, 'seek'):
                 crt_body_stream = aws_request.body
+            elif hasattr(aws_request.body, 'read'):
+                raise UnseekableStreamError(stream_object=aws_request.body)
             else:
                 crt_body_stream = BytesIO(aws_request.body)
 
@@ -299,12 +304,14 @@ class CrtSigV4AsymAuth(BaseSigner):
             signed_body_header_type=body_header,
             expiration_in_seconds=self._expiration_in_seconds,
         )
-        crt_request = self._crt_request_from_aws_request(request)
+        crt_request = self._crt_request_from_aws_request(
+            request, hash_payload=explicit_payload is None
+        )
         future = awscrt.auth.aws_sign_request(crt_request, signing_config)
         future.result()
         self._apply_signing_changes(request, crt_request)
 
-    def _crt_request_from_aws_request(self, aws_request):
+    def _crt_request_from_aws_request(self, aws_request, hash_payload):
         url_parts = urlsplit(aws_request.url)
         crt_path = url_parts.path if url_parts.path else '/'
         if aws_request.params:
@@ -318,11 +325,14 @@ class CrtSigV4AsymAuth(BaseSigner):
 
         crt_headers = awscrt.http.HttpHeaders(aws_request.headers.items())
 
-        # CRT requires body (if it exists) to be an I/O stream.
+        # CRT only reads the body to hash the payload, and requires it to
+        # be an I/O stream.
         crt_body_stream = None
-        if aws_request.body:
+        if hash_payload and aws_request.body:
             if hasattr(aws_request.body, 'seek'):
                 crt_body_stream = aws_request.body
+            elif hasattr(aws_request.body, 'read'):
+                raise UnseekableStreamError(stream_object=aws_request.body)
             else:
                 crt_body_stream = BytesIO(aws_request.body)
 
