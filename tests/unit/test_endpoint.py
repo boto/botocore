@@ -163,6 +163,25 @@ class TestEndpointFeatures(TestEndpointBase):
         request = prepare.call_args[0][0]
         self.assertIn('retries', request.context)
 
+    def test_retry_without_response_recalculates_ttl(self):
+        context = {'client_config': Config(read_timeout=60)}
+        response = mock.Mock(headers={'Date': 'Sat, 01 Jun 2019 00:00:00 GMT'})
+        times = [
+            datetime.datetime(2019, 6, 1, 0, 0, 0),
+            datetime.datetime(2019, 6, 1, 0, 0, 1),
+            datetime.datetime(2019, 6, 1, 0, 0, 30),
+        ]
+        with mock.patch(
+            'botocore.endpoint.get_current_datetime', side_effect=times
+        ):
+            self.endpoint._update_retries_context(context, 1)
+            self.assertNotIn('ttl', context['retries'])
+            self.endpoint._update_retries_context(context, 2, (response, {}))
+            first_ttl = context['retries']['ttl']
+            self.endpoint._update_retries_context(context, 3)
+        self.assertEqual(first_ttl, '20190601T000101Z')
+        self.assertEqual(context['retries']['ttl'], '20190601T000130Z')
+
     def test_parses_modeled_exception_fields(self):
         # Setup the service model to have exceptions to generate the mapping
         self.service_model = mock.Mock(spec=ServiceModel)

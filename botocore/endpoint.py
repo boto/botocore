@@ -147,37 +147,44 @@ class Endpoint:
         self._encode_headers(request.headers)
         return request.prepare()
 
-    def _calculate_ttl(
-        self, response_received_timestamp, date_header, read_timeout
-    ):
-        local_timestamp = get_current_datetime()
-        date_conversion = datetime.datetime.strptime(
-            date_header, "%a, %d %b %Y %H:%M:%S %Z"
-        )
-        estimated_skew = date_conversion - response_received_timestamp
+    def _set_skew(self, retries_context, success_response):
+        date_header = success_response[0].headers.get('Date')
+        if not date_header:
+            return
+        try:
+            response_received_timestamp = get_current_datetime()
+            date_conversion = datetime.datetime.strptime(
+                date_header, "%a, %d %b %Y %H:%M:%S %Z"
+            )
+            retries_context['estimated_skew'] = (
+                date_conversion - response_received_timestamp
+            )
+        except Exception:
+            logger.debug(
+                "Exception received when updating retries context with skew",
+                exc_info=True,
+            )
+
+    def _calculate_ttl(self, estimated_skew, read_timeout):
         ttl = (
-            local_timestamp
+            get_current_datetime()
             + datetime.timedelta(seconds=read_timeout)
             + estimated_skew
         )
         return ttl.strftime('%Y%m%dT%H%M%SZ')
 
-    def _set_ttl(self, retries_context, read_timeout, success_response):
-        response_date_header = success_response[0].headers.get('Date')
-        has_streaming_input = retries_context.get('has_streaming_input')
-        if response_date_header and not has_streaming_input:
-            try:
-                response_received_timestamp = get_current_datetime()
-                retries_context['ttl'] = self._calculate_ttl(
-                    response_received_timestamp,
-                    response_date_header,
-                    read_timeout,
-                )
-            except Exception:
-                logger.debug(
-                    "Exception received when updating retries context with TTL",
-                    exc_info=True,
-                )
+    def _set_ttl(self, retries_context, read_timeout):
+        if retries_context.get('has_streaming_input'):
+            return
+        try:
+            retries_context['ttl'] = self._calculate_ttl(
+                retries_context['estimated_skew'], read_timeout
+            )
+        except Exception:
+            logger.debug(
+                "Exception received when updating retries context with TTL",
+                exc_info=True,
+            )
 
     def _update_retries_context(self, context, attempt, success_response=None):
         retries_context = context.setdefault('retries', {})
@@ -185,11 +192,16 @@ class Endpoint:
         if 'invocation-id' not in retries_context:
             retries_context['invocation-id'] = str(uuid.uuid4())
 
+        # ttl informs the server how long the client intends to wait. This
+        # deadline is restarted for a retry, so the ttl must be updated.
+        retries_context.pop('ttl', None)
         if success_response:
+            self._set_skew(retries_context, success_response)
+        if 'estimated_skew' in retries_context:
             read_timeout = context.get('read_timeout')
             if read_timeout is None:
                 read_timeout = context['client_config'].read_timeout
-            self._set_ttl(retries_context, read_timeout, success_response)
+            self._set_ttl(retries_context, read_timeout)
 
     def _send_request(self, request_dict, operation_model):
         attempts = 1
