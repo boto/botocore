@@ -32,6 +32,7 @@ from botocore.configprovider import NEW_RETRIES_ENABLED  # noqa: F401
 from botocore.exceptions import ConnectionError, HTTPClientError
 from botocore.retries import quota, special
 from botocore.retries.base import BaseRetryableChecker, BaseRetryBackoff
+from botocore.utils import INVALID_CREDENTIAL_ERROR_CODES
 
 DEFAULT_MAX_ATTEMPTS = 3
 _SERVICE_MAX_ATTEMPTS = {
@@ -535,6 +536,19 @@ class ThrottledRetryableChecker(BaseRetryableChecker):
         return context.get_error_code() in self._throttled_error_codes
 
 
+class InvalidCredentialRetryableChecker(BaseRetryableChecker):
+    def is_retryable(self, context):
+        error_code = context.get_error_code()
+        if error_code not in INVALID_CREDENTIAL_ERROR_CODES:
+            return False
+        operation_model = context.operation_model
+        if operation_model is None:
+            return True
+        # A modeled error may refer to a token in the request rather
+        # than signing credentials, so skip the credential retry rule.
+        return operation_model.shape_for_error_code(error_code) is None
+
+
 class ThrottlingStatusCodeChecker(BaseRetryableChecker):
     """Check if the HTTP status code indicates a throttled request.
 
@@ -675,6 +689,7 @@ class StandardRetryConditions(BaseRetryableChecker):
             [
                 TransientRetryableChecker(),
                 ThrottledRetryableChecker(),
+                InvalidCredentialRetryableChecker(),
                 ThrottlingStatusCodeChecker(),
                 ModeledRetryableChecker(),
                 OrRetryChecker(
