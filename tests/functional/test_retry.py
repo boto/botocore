@@ -95,6 +95,7 @@ class TestRetryHeader(BaseRetryTest):
                 datetime.datetime(2019, 6, 1, 0, 0, 1, 0),
                 datetime.datetime(2019, 6, 1, 0, 0, 2, 0),
                 datetime.datetime(2019, 6, 1, 0, 0, 0, 0),
+                datetime.datetime(2019, 6, 1, 0, 0, 2, 0),
             ],
             [
                 datetime.datetime(2020, 6, 1, 0, 0, 0, 0),
@@ -104,6 +105,7 @@ class TestRetryHeader(BaseRetryTest):
                 datetime.datetime(2019, 6, 1, 0, 0, 11, 0),
                 datetime.datetime(2019, 6, 1, 0, 0, 12, 0),
                 datetime.datetime(2019, 6, 1, 0, 0, 0, 0),
+                datetime.datetime(2019, 6, 1, 0, 0, 17, 0),
             ],
         ]
         expected_headers = [
@@ -206,6 +208,7 @@ class TestRetryHeader(BaseRetryTest):
             datetime.datetime(2019, 6, 1, 0, 0, 1, 0),
             datetime.datetime(2019, 6, 1, 0, 0, 2, 0),
             datetime.datetime(2019, 6, 1, 0, 0, 0, 0),
+            datetime.datetime(2019, 6, 1, 0, 0, 2, 0),
         ]
         expected_headers = [
             b'attempt=1',
