@@ -162,6 +162,19 @@ class TestServiceModel(unittest.TestCase):
         )
         self.assertEqual(len(self.service_model.client_context_parameters), 0)
 
+    def test_protocol_resolution_without_protocols_trait(self):
+        self.assertIsNone(self.service_model.metadata.get('protocols'))
+        self.assertEqual(self.service_model.resolved_protocol, 'query')
+
+    def test_protocol_resolution_picks_highest_supported(self):
+        self.service_model.metadata['protocols'] = ['query', 'json']
+        self.assertEqual(self.service_model.resolved_protocol, 'json')
+
+    def test_protocol_raises_error_for_unsupported_protocol(self):
+        self.service_model.metadata['protocols'] = ['wrongprotocol']
+        with self.assertRaises(model.UnsupportedServiceProtocolsError):
+            self.service_model.resolved_protocol
+
 
 class TestOperationModelFromService(unittest.TestCase):
     def setUp(self):
@@ -301,6 +314,7 @@ class TestOperationModelFromService(unittest.TestCase):
                 },
                 'NoSuchResourceException': {
                     'type': 'structure',
+                    'exception': True,
                     'members': {},
                 },
                 'stringType': {
@@ -395,6 +409,34 @@ class TestOperationModelFromService(unittest.TestCase):
         self.assertEqual(len(operation.error_shapes), 1)
         self.assertEqual(
             operation.error_shapes[0].name, 'NoSuchResourceException'
+        )
+
+    def test_shape_for_error_code(self):
+        operation = self.service_model.operation_model('OperationName')
+        shape = operation.shape_for_error_code('NoSuchResourceException')
+        self.assertEqual(shape.name, 'NoSuchResourceException')
+        self.assertIsNone(operation.shape_for_error_code('UnknownException'))
+
+    def test_shape_for_error_code_uses_wire_code(self):
+        self.model['shapes']['NoSuchResourceException']['error'] = {
+            'code': 'ResourceMissing'
+        }
+        operation = self.service_model.operation_model('OperationName')
+        shape = operation.shape_for_error_code('ResourceMissing')
+        self.assertEqual(shape.name, 'NoSuchResourceException')
+        self.assertIsNone(
+            operation.shape_for_error_code('NoSuchResourceException')
+        )
+
+    def test_shape_for_error_code_is_operation_specific(self):
+        self.model['operations']['OperationTwo']['errors'] = []
+        operation = self.service_model.operation_model('OperationName')
+        other_operation = self.service_model.operation_model('OperationTwo')
+        self.assertIsNotNone(
+            operation.shape_for_error_code('NoSuchResourceException')
+        )
+        self.assertIsNone(
+            other_operation.shape_for_error_code('NoSuchResourceException')
         )
 
     def test_has_auth(self):
@@ -492,7 +534,17 @@ class TestOperationModelFromService(unittest.TestCase):
             "requestChecksumRequired": True,
             "requestAlgorithmMember": "ChecksumAlgorithm",
             "requestValidationModeMember": "ChecksumMode",
-            "responseAlgorithms": ["crc32", "crc32c", "sha256", "sha1"],
+            "responseAlgorithms": [
+                "crc32",
+                "crc32c",
+                "sha256",
+                "sha1",
+                "sha512",
+                "md5",
+                "xxhash64",
+                "xxhash3",
+                "xxhash128",
+            ],
         }
         service_model = model.ServiceModel(self.model)
         operation_model = service_model.operation_model('OperationName')
@@ -511,7 +563,17 @@ class TestOperationModelFromService(unittest.TestCase):
         )
         self.assertEqual(
             http_checksum["responseAlgorithms"],
-            ["crc32", "crc32c", "sha256", "sha1"],
+            [
+                "crc32",
+                "crc32c",
+                "sha256",
+                "sha1",
+                "sha512",
+                "md5",
+                "xxhash64",
+                "xxhash3",
+                "xxhash128",
+            ],
         )
 
     def test_context_parameter_present(self):

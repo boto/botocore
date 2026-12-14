@@ -14,6 +14,9 @@ import copy
 import datetime
 import io
 import operator
+import os
+import shutil
+import tempfile
 from contextlib import contextmanager
 from sys import getrefcount
 
@@ -35,6 +38,7 @@ from botocore.exceptions import (
     InvalidExpressionError,
     InvalidIMDSEndpointError,
     InvalidIMDSEndpointModeError,
+    InvalidRegionError,
     MetadataRetrievalError,
     ReadTimeoutError,
     SSOTokenLoadError,
@@ -59,10 +63,12 @@ from botocore.utils import (
     InstanceMetadataFetcher,
     InstanceMetadataRegionFetcher,
     InvalidArnException,
+    JSONFileCache,
     S3ArnParamHandler,
     S3EndpointSetter,
     S3RegionRedirectorv2,
     SSOTokenLoader,
+    _get_bearer_env_var_name,
     calculate_sha256,
     calculate_tree_hash,
     datetime2timestamp,
@@ -72,6 +78,7 @@ from botocore.utils import (
     fix_s3_host,
     get_encoding_from_headers,
     get_service_module_name,
+    get_token_from_environment,
     has_header,
     instance_cache,
     is_json_value_header,
@@ -98,7 +105,9 @@ from botocore.utils import (
 )
 from tests import FreezeTime, RawResponse, create_session, mock, unittest
 
-DATE = datetime.datetime(2021, 12, 10, 00, 00, 00)
+DATE = datetime.datetime(
+    2021, 12, 10, 00, 00, 00, tzinfo=datetime.timezone.utc
+)
 DT_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 
@@ -290,8 +299,44 @@ class TestTransformName(unittest.TestCase):
             'associate-whatsapp-business-account',
         )
         self.assertEqual(
+            xform_name('CreateWhatsAppDataset', '-'),
+            'create-whatsapp-dataset',
+        )
+        self.assertEqual(
+            xform_name('CreateWhatsAppFlow', '-'),
+            'create-whatsapp-flow',
+        )
+        self.assertEqual(
+            xform_name('CreateWhatsAppMessageTemplate', '-'),
+            'create-whatsapp-message-template',
+        )
+        self.assertEqual(
+            xform_name('CreateWhatsAppMessageTemplateFromLibrary', '-'),
+            'create-whatsapp-message-template-from-library',
+        )
+        self.assertEqual(
+            xform_name('CreateWhatsAppMessageTemplateMedia', '-'),
+            'create-whatsapp-message-template-media',
+        )
+        self.assertEqual(
+            xform_name('DeleteWhatsAppFlow', '-'),
+            'delete-whatsapp-flow',
+        )
+        self.assertEqual(
             xform_name('DeleteWhatsAppMessageMedia', '-'),
-            'delete-whatsapp-media-message',
+            'delete-whatsapp-message-media',
+        )
+        self.assertEqual(
+            xform_name('DeleteWhatsAppMessageTemplate', '-'),
+            'delete-whatsapp-message-template',
+        )
+        self.assertEqual(
+            xform_name('DeleteWhatsAppUsername', '-'),
+            'delete-whatsapp-username',
+        )
+        self.assertEqual(
+            xform_name('DeprecateWhatsAppFlow', '-'),
+            'deprecate-whatsapp-flow',
         )
         self.assertEqual(
             xform_name('DisassociateWhatsAppBusinessAccount', '-'),
@@ -306,23 +351,107 @@ class TestTransformName(unittest.TestCase):
             'get-linked-whatsapp-business-account-phone-number',
         )
         self.assertEqual(
+            xform_name('GetOTelEnrichment', '-'),
+            'get-otel-enrichment',
+        )
+        self.assertEqual(
+            xform_name('GetWhatsAppCallPermission', '-'),
+            'get-whatsapp-call-permission',
+        )
+        self.assertEqual(
+            xform_name('GetWhatsAppFlow', '-'),
+            'get-whatsapp-flow',
+        )
+        self.assertEqual(
+            xform_name('GetWhatsAppFlowPreview', '-'),
+            'get-whatsapp-flow-preview',
+        )
+        self.assertEqual(
             xform_name('GetWhatsAppMessageMedia', '-'),
             'get-whatsapp-message-media',
+        )
+        self.assertEqual(
+            xform_name('GetWhatsAppMessageTemplate', '-'),
+            'get-whatsapp-message-template',
         )
         self.assertEqual(
             xform_name('ListLinkedWhatsAppBusinessAccounts', '-'),
             'list-linked-whatsapp-business-accounts',
         )
         self.assertEqual(
+            xform_name('ListWhatsAppFlowAssets', '-'),
+            'list-whatsapp-flow-assets',
+        )
+        self.assertEqual(
+            xform_name('ListWhatsAppFlows', '-'),
+            'list-whatsapp-flows',
+        )
+        self.assertEqual(
+            xform_name('ListWhatsAppMessageTemplates', '-'),
+            'list-whatsapp-message-templates',
+        )
+        self.assertEqual(
+            xform_name('ListWhatsAppTemplateLibrary', '-'),
+            'list-whatsapp-template-library',
+        )
+        self.assertEqual(
+            xform_name('ListWhatsAppUsernameSuggestions', '-'),
+            'list-whatsapp-username-suggestions',
+        )
+        self.assertEqual(
             xform_name('PostWhatsAppMessageMedia', '-'),
             'post-whatsapp-message-media',
+        )
+        self.assertEqual(
+            xform_name('PublishWhatsAppFlow', '-'),
+            'publish-whatsapp-flow',
         )
         self.assertEqual(
             xform_name('PutWhatsAppBusinessAccountEventDestinations', '-'),
             'put-whatsapp-business-account-event-destinations',
         )
         self.assertEqual(
+            xform_name('SendWhatsAppConversionEvent', '-'),
+            'send-whatsapp-conversion-event',
+        )
+        self.assertEqual(
             xform_name('SendWhatsAppMessage', '-'), 'send-whatsapp-message'
+        )
+        self.assertEqual(
+            xform_name('SendWhatsAppCallEvent', '-'),
+            'send-whatsapp-call-event',
+        )
+        self.assertEqual(
+            xform_name('StartOTelEnrichment', '-'),
+            'start-otel-enrichment',
+        )
+        self.assertEqual(
+            xform_name('StopOTelEnrichment', '-'),
+            'stop-otel-enrichment',
+        )
+        self.assertEqual(
+            xform_name('UpdateOTelEnrichment', '-'),
+            'update-otel-enrichment',
+        )
+        self.assertEqual(
+            xform_name('UpdateWhatsAppFlow', '-'),
+            'update-whatsapp-flow',
+        )
+        self.assertEqual(
+            xform_name('UpdateWhatsAppFlowAssets', '-'),
+            'update-whatsapp-flow-assets',
+        )
+        self.assertEqual(
+            xform_name('UpdateLinkedWhatsAppBusinessAccountPhoneNumber', '-'),
+            'update-linked-whatsapp-business-account-phone-number',
+        )
+        self.assertEqual(
+            xform_name('UpdateWhatsAppMessageTemplate', '-'),
+            'update-whatsapp-message-template',
+        )
+        self.assertEqual(
+            xform_name('UpdateWhatsAppUsername', '-'),
+            'update-whatsapp-username',
         )
 
     def test_special_case_ends_with_s(self):
@@ -1328,7 +1457,9 @@ class TestGetServiceModuleName(unittest.TestCase):
     def setUp(self):
         self.service_description = {
             'metadata': {
+                'serviceId': 'My Service',
                 'serviceFullName': 'AWS MyService',
+                'serviceAbbreviation': 'Abbreviation',
                 'apiVersion': '2014-01-01',
                 'endpointPrefix': 'myservice',
                 'signatureVersion': 'v4',
@@ -1341,39 +1472,64 @@ class TestGetServiceModuleName(unittest.TestCase):
             self.service_description, 'myservice'
         )
 
-    def test_default(self):
+    def test_derived_from_service_id(self):
         self.assertEqual(
             get_service_module_name(self.service_model), 'MyService'
         )
 
-    def test_client_name_with_amazon(self):
+    def test_service_id_spaces_are_removed(self):
+        self.service_description['metadata']['serviceId'] = 'My Big Service'
+        self.assertEqual(
+            get_service_module_name(self.service_model), 'MyBigService'
+        )
+
+    def test_service_id_casing_is_preserved(self):
+        self.service_description['metadata']['serviceId'] = 'API Gateway'
+        self.assertEqual(
+            get_service_module_name(self.service_model), 'APIGateway'
+        )
+
+    def test_docgen_ids_are_not_read(self):
         self.service_description['metadata']['serviceFullName'] = (
-            'Amazon MyService'
+            'Amazon Renamed'
         )
+        self.service_description['metadata']['serviceAbbreviation'] = 'Renamed'
         self.assertEqual(
             get_service_module_name(self.service_model), 'MyService'
         )
 
-    def test_client_name_using_abreviation(self):
-        self.service_description['metadata']['serviceAbbreviation'] = (
-            'Abbreviation'
-        )
+    def test_table_wins_over_derivation(self):
+        # 'Transcribe' shipped as TranscribeService before the table
+        # existed and must keep that name.
+        self.service_description['metadata']['serviceId'] = 'Transcribe'
         self.assertEqual(
-            get_service_module_name(self.service_model), 'Abbreviation'
+            get_service_module_name(self.service_model),
+            'TranscribeService',
         )
 
-    def test_client_name_with_non_alphabet_characters(self):
-        self.service_description['metadata']['serviceFullName'] = (
-            'Amazon My-Service'
-        )
+    def test_table_key_is_exact(self):
+        self.service_description['metadata']['serviceId'] = 'transcribe'
         self.assertEqual(
-            get_service_module_name(self.service_model), 'MyService'
+            get_service_module_name(self.service_model), 'transcribe'
         )
 
-    def test_client_name_with_no_full_name_or_abbreviation(self):
-        del self.service_description['metadata']['serviceFullName']
+    def test_no_service_id_falls_back_to_service_name(self):
+        del self.service_description['metadata']['serviceId']
         self.assertEqual(
             get_service_module_name(self.service_model), 'myservice'
+        )
+
+    def test_derived_name_colliding_with_tabled_name_raises(self):
+        # 'Medical Imaging' is tabled as HealthImaging. A new service whose
+        # serviceId derives the same name must fail rather than share it.
+        self.service_description['metadata']['serviceId'] = 'Health Imaging'
+        with self.assertRaisesRegex(ValueError, 'HealthImaging'):
+            get_service_module_name(self.service_model)
+
+    def test_tabled_service_does_not_collide_with_itself(self):
+        self.service_description['metadata']['serviceId'] = 'Medical Imaging'
+        self.assertEqual(
+            get_service_module_name(self.service_model), 'HealthImaging'
         )
 
 
@@ -1581,7 +1737,7 @@ class TestS3RegionRedirector(unittest.TestCase):
                 'rules': [],
             },
             partition_data={},
-            service_model=None,
+            service_model=mock.Mock(service_name='test'),
             builtins={},
             client_context=None,
             event_emitter=None,
@@ -2072,6 +2228,47 @@ class TestS3RegionRedirector(unittest.TestCase):
             request_dict, response, self.operation
         )
         self.assertEqual(redirect_response, None)
+
+    def test_get_region_validates_region_from_header(self):
+        response = (
+            None,
+            {
+                'Error': {'Code': 'PermanentRedirect'},
+                'ResponseMetadata': {
+                    'HTTPHeaders': {'x-amz-bucket-region': 'invalid region!'}
+                },
+            },
+        )
+        with self.assertRaises(InvalidRegionError):
+            self.redirector.get_bucket_region('foo', response)
+
+    def test_get_region_validates_region_from_error_body(self):
+        response = (
+            None,
+            {
+                'Error': {
+                    'Code': 'PermanentRedirect',
+                    'Region': 'invalid region!',
+                },
+                'ResponseMetadata': {'HTTPHeaders': {}},
+            },
+        )
+        with self.assertRaises(InvalidRegionError):
+            self.redirector.get_bucket_region('foo', response)
+
+    def test_get_region_validates_region_from_head_bucket(self):
+        self.set_client_response_headers(
+            {'x-amz-bucket-region': 'invalid region!'}
+        )
+        response = (
+            None,
+            {
+                'Error': {'Code': 'PermanentRedirect'},
+                'ResponseMetadata': {'HTTPHeaders': {}},
+            },
+        )
+        with self.assertRaises(InvalidRegionError):
+            self.redirector.get_bucket_region('foo', response)
 
 
 class TestArnParser(unittest.TestCase):
@@ -2708,8 +2905,8 @@ class TestContainerMetadataFetcher(unittest.TestCase):
     def test_link_local_http_is_not_allowed(self):
         self.assert_host_is_not_allowed('http://169.254.0.1/foo')
 
-    def test_link_local_https_is_not_allowed(self):
-        self.assert_host_is_not_allowed('https://169.254.0.1/foo')
+    def test_can_use_link_local_https(self):
+        self.assert_can_retrieve_metadata_from('https://169.254.0.1/foo')
 
     def test_non_link_local_nonallowed_url(self):
         self.assert_host_is_not_allowed('http://169.1.2.3/foo')
@@ -2717,8 +2914,8 @@ class TestContainerMetadataFetcher(unittest.TestCase):
     def test_error_raised_on_nonallowed_url(self):
         self.assert_host_is_not_allowed('http://somewhere.com/foo')
 
-    def test_external_host_not_allowed_if_https(self):
-        self.assert_host_is_not_allowed('https://somewhere.com/foo')
+    def test_can_use_external_host_if_https(self):
+        self.assert_can_retrieve_metadata_from('https://somewhere.com/foo')
 
 
 class TestUnsigned(unittest.TestCase):
@@ -2924,8 +3121,8 @@ class TestInstanceMetadataFetcher(unittest.TestCase):
         ).retrieve_iam_role_credentials()
 
         self.assertEqual(self._send.call_count, 3)
-        for call in self._send.calls:
-            self.assertTrue(call[0][0].headers['User-Agent'], user_agent)
+        for call in self._send.call_args_list:
+            self.assertEqual(call[0][0].headers['User-Agent'], user_agent)
 
     def test_non_200_response_for_role_name_is_retried(self):
         # Response for role name that have a non 200 status code should
@@ -2951,6 +3148,54 @@ class TestInstanceMetadataFetcher(unittest.TestCase):
             num_attempts=2
         ).retrieve_iam_role_credentials()
         self.assertEqual(result, self._expected_creds)
+
+    def test_failed_credentials_request_keeps_last_failure(self):
+        self.add_get_token_imds_response(token='token')
+        self.add_get_role_name_imds_response()
+        self.add_imds_response(status_code=500, body=b'IMDS unavailable')
+        self.add_imds_response(status_code=500, body=b'IMDS unavailable')
+        fetcher = InstanceMetadataFetcher(num_attempts=2)
+
+        result = fetcher._retrieve_iam_role_credentials()
+
+        self.assertEqual(result, {})
+        self.assertIn('last failure: HTTP 500', result.reason)
+        self.assertNotIn('IMDS unavailable', result.reason)
+
+    def test_error_response_keeps_code_and_message(self):
+        self.add_get_token_imds_response(token='token')
+        self.add_get_role_name_imds_response()
+        self.add_get_credentials_imds_response(
+            {'Code': 'AssumeRoleUnauthorizedAccess', 'Message': 'Denied'}
+        )
+
+        result = InstanceMetadataFetcher()._retrieve_iam_role_credentials()
+
+        self.assertEqual(
+            result.reason, 'IMDS returned AssumeRoleUnauthorizedAccess: Denied'
+        )
+
+    def test_incomplete_response_names_fields_without_values(self):
+        self.add_get_token_imds_response(token='token')
+        self.add_get_role_name_imds_response()
+        creds = dict(self._creds)
+        del creds['Token']
+        self.add_get_credentials_imds_response(creds)
+
+        result = InstanceMetadataFetcher()._retrieve_iam_role_credentials()
+
+        self.assertEqual(result.reason, 'IMDS response did not contain: Token')
+        self.assertNotIn(creds['SecretAccessKey'], result.reason)
+
+    def test_public_retrieve_returns_plain_dict_when_empty(self):
+        self.add_get_token_imds_response(token='token')
+        self.add_get_role_name_imds_response()
+        self.add_get_credentials_imds_response({'Code': 'X', 'Message': 'Y'})
+
+        result = InstanceMetadataFetcher().retrieve_iam_role_credentials()
+
+        self.assertIs(type(result), dict)
+        self.assertEqual(result, {})
 
     def test_empty_response_for_role_name_is_retried(self):
         # Response for role name that have a non 200 status code should
@@ -3144,7 +3389,9 @@ class TestInstanceMetadataFetcher(unittest.TestCase):
 
     def _get_datetime(self, dt=None, offset=None, offset_func=operator.add):
         if dt is None:
-            dt = datetime.datetime.utcnow()
+            dt = datetime.datetime.now(datetime.timezone.utc).replace(
+                tzinfo=None
+            )
         if offset is not None:
             dt = offset_func(dt, offset)
 
@@ -3274,6 +3521,45 @@ class TestInstanceMetadataFetcher(unittest.TestCase):
         )
         results = fetcher.retrieve_iam_role_credentials()
         assert results['expiry_time'] == bad_datetime
+
+    @FreezeTime(module=botocore.utils.datetime, date=DATE)
+    def test_retrieve_without_extension_returns_near_expiry_credentials(self):
+        current_time = self._get_datetime()
+        expiration_time = self._get_datetime(
+            dt=current_time, offset=datetime.timedelta(seconds=14 * 60)
+        )
+
+        creds = self._get_default_creds(
+            {"Expiration": expiration_time.strftime(DT_FORMAT)}
+        )
+        expected_data = self._convert_creds_to_imds_fetcher(creds)
+
+        self._add_default_imds_response(200, creds)
+
+        fetcher = InstanceMetadataFetcher()
+        result = fetcher._retrieve_iam_role_credentials()
+        assert result == expected_data
+
+    @FreezeTime(module=botocore.utils.datetime, date=DATE)
+    def test_retrieve_without_extension_returns_expired_credentials(self):
+        current_time = self._get_datetime()
+        expiration_time = self._get_datetime(
+            dt=current_time,
+            offset=datetime.timedelta(seconds=14 * 60),
+            offset_func=operator.sub,
+        )
+        assert current_time > expiration_time
+
+        creds = self._get_default_creds(
+            {"Expiration": expiration_time.strftime(DT_FORMAT)}
+        )
+        expected_data = self._convert_creds_to_imds_fetcher(creds)
+
+        self._add_default_imds_response(200, creds)
+
+        fetcher = InstanceMetadataFetcher()
+        result = fetcher._retrieve_iam_role_credentials()
+        assert result == expected_data
 
 
 class TestIMDSRegionProvider(unittest.TestCase):
@@ -3424,6 +3710,40 @@ class TestSSOTokenLoader(unittest.TestCase):
         with self.assertRaises(SSOTokenLoadError):
             self.loader(self.start_url)
 
+    def test_malformed_cached_token_raises_load_error(self):
+        malformed = {
+            'not a dict': ['accessToken'],
+            'expiration not a string': {
+                'accessToken': self.access_token,
+                'expiresAt': 123,
+            },
+            'expiration not a timestamp': {
+                'accessToken': self.access_token,
+                'expiresAt': 'soon',
+            },
+        }
+        for case, token in malformed.items():
+            with self.subTest(case=case):
+                self.cache[self.cache_key] = token
+                with self.assertRaises(SSOTokenLoadError):
+                    self.loader(self.start_url)
+
+    def test_cached_token_that_is_not_valid_json_raises_load_error(self):
+        tempdir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tempdir)
+        cache = JSONFileCache(tempdir)
+        with open(os.path.join(tempdir, f'{self.cache_key}.json'), 'w') as f:
+            f.write('{not json')
+        with self.assertRaises(SSOTokenLoadError):
+            SSOTokenLoader(cache=cache)(self.start_url)
+
+    def test_can_load_token_with_datetime_expiration(self):
+        self.cached_token['expiresAt'] = datetime.datetime(
+            2002, 10, 18, tzinfo=tzutc()
+        )
+        self.cache[self.cache_key] = self.cached_token
+        self.assertEqual(self.loader(self.start_url), self.cached_token)
+
     def test_can_save_token(self):
         self.loader.save_token(self.start_url, self.cached_token)
         access_token = self.loader(self.start_url)
@@ -3571,11 +3891,13 @@ def test_lru_cache_weakref():
     cls2 = ClassWithCachedMethod()
 
     assert cls1.cached_fn.cache_info().currsize == 0
-    assert getrefcount(cls1) == 2
-    assert getrefcount(cls2) == 2
-    # "The count returned is generally one higher than you might expect, because
-    # it includes the (temporary) reference as an argument to getrefcount()."
-    # https://docs.python.org/3.8/library/sys.html#getrefcount
+    # Ensure classes retain references. getrefcount is only reliable
+    # for 0 (no references) or 1+ (has references).
+    # https://docs.python.org/3.14/library/sys.html#sys.getrefcount
+    cls1_refcount = getrefcount(cls1)
+    cls2_refcount = getrefcount(cls2)
+    assert cls1_refcount > 0
+    assert cls2_refcount > 0
 
     cls1.cached_fn(1, 1)
     cls2.cached_fn(1, 1)
@@ -3583,8 +3905,8 @@ def test_lru_cache_weakref():
     # The cache now has two entries, but the reference count remains the same as
     # before.
     assert cls1.cached_fn.cache_info().currsize == 2
-    assert getrefcount(cls1) == 2
-    assert getrefcount(cls2) == 2
+    assert getrefcount(cls1) == cls1_refcount
+    assert getrefcount(cls2) == cls2_refcount
 
     # Deleting one of the objects does not interfere with the cache entries
     # related to the other object.
@@ -3596,3 +3918,78 @@ def test_lru_cache_weakref():
     assert cls2.cached_fn.cache_info().currsize == 2
     assert cls2.cached_fn.cache_info().hits == 1  # the call was a cache hit
     assert cls2.cached_fn.cache_info().misses == 2
+
+
+@pytest.mark.parametrize(
+    "signing_name, expected_env_var",
+    (
+        ("my-service", "AWS_BEARER_TOKEN_MY_SERVICE"),
+        ("my service", "AWS_BEARER_TOKEN_MY_SERVICE"),
+        ("my-custom service", "AWS_BEARER_TOKEN_MY_CUSTOM_SERVICE"),
+    ),
+)
+def test_get_bearer_env_var_name(signing_name, expected_env_var):
+    assert _get_bearer_env_var_name(signing_name) == expected_env_var
+
+
+@pytest.mark.parametrize(
+    "signing_name, env_var, token",
+    [
+        ("my-service", "AWS_BEARER_TOKEN_MY_SERVICE", "test_token"),
+        (
+            "my-other-service",
+            "AWS_BEARER_TOKEN_MY_OTHER_SERVICE",
+            "test_token",
+        ),
+    ],
+)
+def test_get_token_from_environment_returns_token(
+    monkeypatch, signing_name, env_var, token
+):
+    monkeypatch.setenv(env_var, token)
+    assert get_token_from_environment(signing_name) == token
+
+
+@pytest.mark.parametrize(
+    "signing_name, env_var",
+    [
+        ("no-token-service", "AWS_BEARER_TOKEN_NO_TOKEN_SERVICE"),
+    ],
+)
+def test_get_token_from_environment_returns_none(
+    monkeypatch, signing_name, env_var
+):
+    monkeypatch.delenv(env_var, raising=False)
+    assert get_token_from_environment(signing_name) is None
+
+
+class TestJSONFileCacheAtomicWrites(unittest.TestCase):
+    """Test atomic write operations in JSONFileCache."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.mkdtemp()
+        self.cache = JSONFileCache(working_dir=self.temp_dir)
+
+    def tearDown(self):
+        shutil.rmtree(self.temp_dir, ignore_errors=True)
+
+    @mock.patch('os.replace')
+    def test_uses_tempfile_and_replace_for_atomic_write(self, mock_replace):
+        self.cache['test_key'] = {'data': 'test_value'}
+        mock_replace.assert_called_once()
+
+        call_args = mock_replace.call_args[0]
+        temp_path = call_args[0]
+
+        assert '.tmp' in temp_path
+
+    def test_no_temp_files_after_write(self):
+        """Test temporary files cleaned up after writes."""
+        self.cache['test'] = {'data': 'value'}
+
+        temp_files = [
+            f for f in os.listdir(self.temp_dir) if f.endswith('.tmp')
+        ]
+        self.assertEqual(
+            len(temp_files), 0, f'Temp files not cleaned: {temp_files}'
+        )

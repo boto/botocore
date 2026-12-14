@@ -14,6 +14,7 @@ import datetime
 
 import botocore.session
 from botocore.compat import parse_qs, urlparse
+from botocore.exceptions import InvalidRegionError
 from botocore.stub import ANY, Stubber
 from tests import BaseSessionTest, ClientHTTPStubber, mock, unittest
 
@@ -91,14 +92,16 @@ class TestCopySnapshotCustomization(BaseSessionTest):
             '<snapshotId>%s</snapshotId>\n'
             '</CopySnapshotResponse>\n'
         )
-        self.now = datetime.datetime(2011, 9, 9, 23, 36)
+        self.now = datetime.datetime(
+            2011, 9, 9, 23, 36, tzinfo=datetime.timezone.utc
+        )
         self.datetime_patch = mock.patch.object(
             botocore.auth.datetime,
             'datetime',
             mock.Mock(wraps=datetime.datetime),
         )
         self.mocked_datetime = self.datetime_patch.start()
-        self.mocked_datetime.utcnow.return_value = self.now
+        self.mocked_datetime.now.return_value = self.now
 
     def tearDown(self):
         super().tearDown()
@@ -139,3 +142,12 @@ class TestCopySnapshotCustomization(BaseSessionTest):
             'a94a6b52afdf3daa34c2e2a38a62b72c8dac129c9904c61aa1a5d86e38628537'
         )
         self.assertEqual(query_args['X-Amz-Signature'], [expected_signature])
+
+    def test_copy_snapshot_rejects_invalid_source_region(self):
+        with self.http_stubber:
+            with self.assertRaises(InvalidRegionError):
+                self.client.copy_snapshot(
+                    SourceRegion='attacker.example.org/x',
+                    SourceSnapshotId=self.snapshot_id,
+                )
+        self.assertEqual(len(self.http_stubber.requests), 0)

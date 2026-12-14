@@ -20,16 +20,18 @@ jobs:
       security-events: write
     steps:
     - name: "Checkout repository"
-      uses: "actions/checkout@d632683dd7b4114ad314bca15554477dd762a938"
+      uses: "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0"
+      with:
+        persist-credentials: false
 
     - name: "Run CodeQL init"
-      uses: "github/codeql-action/init@662472033e021d55d94146f66f6058822b0b39fd"
+      uses: "github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066"
       with:
         config-file: "./.github/codeql.yml"
         languages: "python"
 
     - name: "Run CodeQL autobuild"
-      uses: "github/codeql-action/autobuild@662472033e021d55d94146f66f6058822b0b39fd"
+      uses: "github/codeql-action/autobuild@33d7b85da1a04171e211befe2c739303b9a4c066"
 
     - name: "Run CodeQL analyze"
-      uses: "github/codeql-action/analyze@662472033e021d55d94146f66f6058822b0b39fd"
+      uses: "github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066"

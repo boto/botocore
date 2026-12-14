@@ -264,13 +264,14 @@ INVALID_HEADERS_LENGTH = (
 # In contrast to the CORRUPTED_PAYLOAD case, this message is otherwise
 # well-formed - the checksums match.
 INVALID_PAYLOAD_LENGTH = (
-    b"\x01\x00\x00\x11"  # total length
+    b"\x01\x80\x00\x21"  # total length
     + b"\x00\x00\x00\x00"  # headers length
-    + b"\xf4\x08\x61\xc5"  # prelude crc
-    + b"0" * (16 * 1024**2 + 1)  # payload
+    + b"\xdd\x3f\x33\xb1"  # prelude crc
+    + b"0" * (24 * 1024**2 + 1)  # payload
     + b"\x2a\xb4\xc5\xa5",  # message crc
     InvalidPayloadLength,
 )
+
 
 # Tuples of encoded messages and their expected exception
 NEGATIVE_CASES = [

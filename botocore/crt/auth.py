@@ -11,7 +11,6 @@
 # ANY KIND, either express or implied. See the License for the specific
 # language governing permissions and limitations under the License.
 
-import datetime
 from io import BytesIO
 
 from botocore.auth import (
@@ -22,8 +21,16 @@ from botocore.auth import (
     _get_body_as_dict,
     _host_from_url,
 )
-from botocore.compat import HTTPHeaders, awscrt, parse_qs, urlsplit, urlunsplit
-from botocore.exceptions import NoCredentialsError
+from botocore.compat import (
+    HTTPHeaders,
+    awscrt,
+    get_current_datetime,
+    parse_qs,
+    urlsplit,
+    urlunsplit,
+)
+from botocore.exceptions import NoCredentialsError, UnseekableStreamError
+from botocore.useragent import register_feature_id
 from botocore.utils import percent_encode_sequence
 
 
@@ -54,11 +61,7 @@ class CrtSigV4Auth(BaseSigner):
         if self.credentials is None:
             raise NoCredentialsError()
 
-        # Use utcnow() because that's what gets mocked by tests, but set
-        # timezone because CRT assumes naive datetime is local time.
-        datetime_now = datetime.datetime.utcnow().replace(
-            tzinfo=datetime.timezone.utc
-        )
+        datetime_now = get_current_datetime(remove_tzinfo=False)
 
         # Use existing 'X-Amz-Content-SHA256' header if able
         existing_sha256 = self._get_existing_sha256(request)
@@ -102,12 +105,14 @@ class CrtSigV4Auth(BaseSigner):
             signed_body_header_type=body_header,
             expiration_in_seconds=self._expiration_in_seconds,
         )
-        crt_request = self._crt_request_from_aws_request(request)
+        crt_request = self._crt_request_from_aws_request(
+            request, hash_payload=explicit_payload is None
+        )
         future = awscrt.auth.aws_sign_request(crt_request, signing_config)
         future.result()
         self._apply_signing_changes(request, crt_request)
 
-    def _crt_request_from_aws_request(self, aws_request):
+    def _crt_request_from_aws_request(self, aws_request, hash_payload):
         url_parts = urlsplit(aws_request.url)
         crt_path = url_parts.path if url_parts.path else '/'
         if aws_request.params:
@@ -121,11 +126,14 @@ class CrtSigV4Auth(BaseSigner):
 
         crt_headers = awscrt.http.HttpHeaders(aws_request.headers.items())
 
-        # CRT requires body (if it exists) to be an I/O stream.
+        # CRT only reads the body to hash the payload, and requires it to
+        # be an I/O stream.
         crt_body_stream = None
-        if aws_request.body:
+        if hash_payload and aws_request.body:
             if hasattr(aws_request.body, 'seek'):
                 crt_body_stream = aws_request.body
+            elif hasattr(aws_request.body, 'read'):
+                raise UnseekableStreamError(stream_object=aws_request.body)
             else:
                 crt_body_stream = BytesIO(aws_request.body)
 
@@ -248,14 +256,11 @@ class CrtSigV4AsymAuth(BaseSigner):
         self._expiration_in_seconds = None
 
     def add_auth(self, request):
+        register_feature_id("SIGV4A_SIGNING")
         if self.credentials is None:
             raise NoCredentialsError()
 
-        # Use utcnow() because that's what gets mocked by tests, but set
-        # timezone because CRT assumes naive datetime is local time.
-        datetime_now = datetime.datetime.utcnow().replace(
-            tzinfo=datetime.timezone.utc
-        )
+        datetime_now = get_current_datetime(remove_tzinfo=False)
 
         # Use existing 'X-Amz-Content-SHA256' header if able
         existing_sha256 = self._get_existing_sha256(request)
@@ -299,12 +304,14 @@ class CrtSigV4AsymAuth(BaseSigner):
             signed_body_header_type=body_header,
             expiration_in_seconds=self._expiration_in_seconds,
         )
-        crt_request = self._crt_request_from_aws_request(request)
+        crt_request = self._crt_request_from_aws_request(
+            request, hash_payload=explicit_payload is None
+        )
         future = awscrt.auth.aws_sign_request(crt_request, signing_config)
         future.result()
         self._apply_signing_changes(request, crt_request)
 
-    def _crt_request_from_aws_request(self, aws_request):
+    def _crt_request_from_aws_request(self, aws_request, hash_payload):
         url_parts = urlsplit(aws_request.url)
         crt_path = url_parts.path if url_parts.path else '/'
         if aws_request.params:
@@ -318,11 +325,14 @@ class CrtSigV4AsymAuth(BaseSigner):
 
         crt_headers = awscrt.http.HttpHeaders(aws_request.headers.items())
 
-        # CRT requires body (if it exists) to be an I/O stream.
+        # CRT only reads the body to hash the payload, and requires it to
+        # be an I/O stream.
         crt_body_stream = None
-        if aws_request.body:
+        if hash_payload and aws_request.body:
             if hasattr(aws_request.body, 'seek'):
                 crt_body_stream = aws_request.body
+            elif hasattr(aws_request.body, 'read'):
+                raise UnseekableStreamError(stream_object=aws_request.body)
             else:
                 crt_body_stream = BytesIO(aws_request.body)
 

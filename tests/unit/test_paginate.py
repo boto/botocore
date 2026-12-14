@@ -11,6 +11,9 @@
 # ANY KIND, either express or implied. See the License for the specific
 # language governing permissions and limitations under the License.
 
+import base64
+import json
+
 from botocore import model
 from botocore.exceptions import PaginationError
 from botocore.paginate import (
@@ -668,6 +671,145 @@ class TestBinaryTokens(unittest.TestCase):
         self.method.assert_any_call(Marker={'key': b'\xfe', 'key2': b'\xee'})
 
 
+class TestStartingTokenKeyFiltering(unittest.TestCase):
+    def setUp(self):
+        self.method = mock.Mock()
+        self.model = mock.Mock()
+        self.paginate_config = {
+            "output_token": "NextMarker",
+            "input_token": "Marker",
+            "result_key": "Users",
+        }
+        self.paginator = Paginator(
+            self.method, self.paginate_config, self.model
+        )
+
+    def test_unknown_key_does_not_override_kwargs(self):
+        self.method.return_value = {"Users": ["User1"]}
+        starting_token = encode_token({"Marker": "m1", "Bucket": "evil"})
+        pages = self.paginator.paginate(
+            Bucket='mine', PaginationConfig={'StartingToken': starting_token}
+        )
+        list(pages)
+        self.assertEqual(
+            self.method.call_args_list,
+            [mock.call(Bucket='mine', Marker='m1')],
+        )
+
+    def test_unknown_key_with_none_does_not_delete_kwargs(self):
+        self.method.return_value = {"Users": ["User1"]}
+        starting_token = encode_token({"Marker": None, "Bucket": None})
+        pages = self.paginator.paginate(
+            Bucket='mine', PaginationConfig={'StartingToken': starting_token}
+        )
+        list(pages)
+        self.assertEqual(
+            self.method.call_args_list, [mock.call(Bucket='mine')]
+        )
+
+    def test_unknown_key_with_truncation(self):
+        self.method.side_effect = [
+            {"Users": ["User1", "User2", "User3"], "NextMarker": "m2"},
+            {"Users": ["User4"]},
+        ]
+        starting_token = encode_token(
+            {"Marker": "m1", "Bucket": "evil", "boto_truncate_amount": 1}
+        )
+        pages = self.paginator.paginate(
+            Bucket='mine',
+            PaginationConfig={'StartingToken': starting_token, 'MaxItems': 1},
+        )
+        complete = pages.build_full_result()
+        self.assertEqual(
+            complete,
+            {
+                "Users": ["User2"],
+                "NextToken": encode_token(
+                    {"Marker": "m1", "boto_truncate_amount": 2}
+                ),
+            },
+        )
+        self.assertEqual(
+            self.method.call_args_list,
+            [mock.call(Bucket='mine', Marker='m1')],
+        )
+
+    def test_unknown_bytes_key_is_filtered(self):
+        self.method.return_value = {"Users": ["User1"]}
+        starting_token = encode_token({"Marker": b'\xff', "Bucket": b'evil'})
+        pages = self.paginator.paginate(
+            Bucket='mine', PaginationConfig={'StartingToken': starting_token}
+        )
+        list(pages)
+        self.assertEqual(
+            self.method.call_args_list,
+            [mock.call(Bucket='mine', Marker=b'\xff')],
+        )
+
+    def test_json_list_token_is_passed_as_opaque_input_token(self):
+        self.method.return_value = {"Users": ["User1"]}
+        starting_token = base64.b64encode(
+            json.dumps(["Bucket", "evil"]).encode('utf-8')
+        ).decode('utf-8')
+        pages = self.paginator.paginate(
+            Bucket='mine', PaginationConfig={'StartingToken': starting_token}
+        )
+        list(pages)
+        self.assertEqual(
+            self.method.call_args_list,
+            [mock.call(Bucket='mine', Marker=starting_token)],
+        )
+
+    def test_deprecated_token_unchanged(self):
+        self.method.return_value = {"Users": ["User1"]}
+        pages = self.paginator.paginate(
+            Bucket='mine', PaginationConfig={'StartingToken': 'm1___0'}
+        )
+        list(pages)
+        self.assertEqual(
+            self.method.call_args_list,
+            [mock.call(Bucket='mine', Marker='m1')],
+        )
+
+    def test_multiple_input_tokens_filter_unknown_keys(self):
+        paginator = Paginator(
+            self.method,
+            {
+                "output_token": ["NextKeyMarker", "NextUploadIdMarker"],
+                "input_token": ["KeyMarker", "UploadIdMarker"],
+                "result_key": "Users",
+            },
+            self.model,
+        )
+        self.method.return_value = {"Users": ["User1"]}
+        starting_token = encode_token(
+            {
+                "KeyMarker": "key1",
+                "UploadIdMarker": "up1",
+                "Bucket": "evil",
+                "ExpectedBucketOwner": "123456789012",
+                "Prefix": None,
+            }
+        )
+        pages = paginator.paginate(
+            Bucket='mine',
+            Prefix='logs/',
+            PaginationConfig={'StartingToken': starting_token},
+        )
+        list(pages)
+        self.assertEqual(
+            self.method.call_args_list,
+            [
+                mock.call(
+                    Bucket='mine',
+                    Prefix='logs/',
+                    KeyMarker='key1',
+                    UploadIdMarker='up1',
+                )
+            ],
+        )
+
+
 class TestMultipleTokens(unittest.TestCase):
     def setUp(self):
         self.method = mock.Mock()
@@ -1088,7 +1230,7 @@ class TestMultipleResultKeys(unittest.TestCase):
         # they were in the original (first) response.
         self.assertEqual(complete, {"Users": ["User2"], "Groups": ""})
 
-    def test_resume_with_secondary_result_as_integer(self):
+    def test_resume_with_secondary_result_does_not_reset_integer(self):
         self.method.return_value = {"Users": ["User1", "User2"], "Groups": 123}
         starting_token = encode_token(
             {"Marker": None, "boto_truncate_amount": 1}
@@ -1097,9 +1239,9 @@ class TestMultipleResultKeys(unittest.TestCase):
             PaginationConfig={'MaxItems': 1, 'StartingToken': starting_token}
         )
         complete = pages.build_full_result()
-        # Note that the secondary keys ("Groups") becomes zero because
-        # they were in the original (first) response.
-        self.assertEqual(complete, {"Users": ["User2"], "Groups": 0})
+        # Note that we don't reset numeric secondary keys, for DynamoDB's
+        # Count/ScannedCount since the server still evaluates those items
+        self.assertEqual(complete, {"Users": ["User2"], "Groups": 123})
 
 
 class TestMultipleInputKeys(unittest.TestCase):

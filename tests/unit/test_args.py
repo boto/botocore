@@ -13,13 +13,20 @@
 # language governing permissions and limitations under the License.
 import socket
 
-from botocore import args, exceptions
+import pytest
+
+from botocore import UNSIGNED, args, exceptions
+from botocore.args import ClientConfigString
 from botocore.client import ClientEndpointBridge
 from botocore.config import Config
 from botocore.configprovider import ConfigValueStore
+from botocore.credentials import Credentials
 from botocore.hooks import HierarchicalEmitter
 from botocore.model import ServiceModel
+from botocore.parsers import PROTOCOL_PARSERS
+from botocore.serialize import SERIALIZERS
 from botocore.useragent import UserAgentString
+from botocore.utils import PRIORITY_ORDERED_SUPPORTED_PROTOCOLS
 from tests import get_botocore_default_config_mapping, mock, unittest
 
 
@@ -63,9 +70,13 @@ class TestCreateClientArgs(unittest.TestCase):
         service_model = mock.Mock(ServiceModel)
         service_model.service_name = service_name
         service_model.endpoint_prefix = service_name
+        service_model.protocol = 'query'
+        service_model.resolved_protocol = 'query'
+        service_model.protocols = ['query']
         service_model.metadata = {
             'serviceFullName': 'MyService',
             'protocol': 'query',
+            'protocols': ['query'],
         }
         service_model.operation_names = []
         return service_model
@@ -105,6 +116,19 @@ class TestCreateClientArgs(unittest.TestCase):
         }
         call_kwargs.update(**override_kwargs)
         return self.args_create.get_client_args(**call_kwargs)
+
+    def call_compute_client_args(self, **override_kwargs):
+        call_kwargs = {
+            'service_model': self.service_model,
+            'client_config': None,
+            'endpoint_bridge': self.bridge,
+            'region_name': self.region,
+            'is_secure': True,
+            'endpoint_url': self.endpoint_url,
+            'scoped_config': {},
+        }
+        call_kwargs.update(**override_kwargs)
+        return self.args_create.compute_client_args(**call_kwargs)
 
     def assert_create_endpoint_call(self, mock_endpoint, **override_kwargs):
         call_kwargs = {
@@ -216,25 +240,13 @@ class TestCreateClientArgs(unittest.TestCase):
         )
         self.assertEqual(client_args['client_config'].region_name, None)
 
-    def test_tcp_keepalive_enabled_scoped_config(self):
-        scoped_config = {'tcp_keepalive': 'true'}
-        with mock.patch('botocore.args.EndpointCreator') as m:
-            self.call_get_client_args(scoped_config=scoped_config)
-            self.assert_create_endpoint_call(
-                m,
-                socket_options=self.default_socket_options
-                + [(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)],
-            )
-
     def test_tcp_keepalive_not_specified(self):
         with mock.patch('botocore.args.EndpointCreator') as m:
-            self.call_get_client_args(scoped_config={}, client_config=None)
+            self.call_get_client_args(client_config=None)
             self.assert_create_endpoint_call(
                 m, socket_options=self.default_socket_options
             )
-            self.call_get_client_args(
-                scoped_config=None, client_config=Config()
-            )
+            self.call_get_client_args(client_config=Config())
             self.assert_create_endpoint_call(
                 m, socket_options=self.default_socket_options
             )
@@ -242,16 +254,6 @@ class TestCreateClientArgs(unittest.TestCase):
     def test_tcp_keepalive_enabled_if_set_anywhere(self):
         with mock.patch('botocore.args.EndpointCreator') as m:
             self.call_get_client_args(
-                scoped_config={'tcp_keepalive': 'true'},
-                client_config=Config(tcp_keepalive=False),
-            )
-            self.assert_create_endpoint_call(
-                m,
-                socket_options=self.default_socket_options
-                + [(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)],
-            )
-            self.call_get_client_args(
-                scoped_config={'tcp_keepalive': 'false'},
                 client_config=Config(tcp_keepalive=True),
             )
             self.assert_create_endpoint_call(
@@ -260,18 +262,28 @@ class TestCreateClientArgs(unittest.TestCase):
                 + [(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)],
             )
 
+    def test_tcp_keepalive_enabled_environment_variable(self):
+        with mock.patch.dict('os.environ', {'BOTOCORE_TCP_KEEPALIVE': 'true'}):
+            with mock.patch('botocore.args.EndpointCreator') as m:
+                self.call_get_client_args()
+                self.assert_create_endpoint_call(
+                    m,
+                    socket_options=self.default_socket_options
+                    + [(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)],
+                )
+
     def test_tcp_keepalive_explicitly_disabled(self):
-        scoped_config = {'tcp_keepalive': 'false'}
+        self.config_store.set_config_variable('tcp_keepalive', False)
         with mock.patch('botocore.args.EndpointCreator') as m:
-            self.call_get_client_args(scoped_config=scoped_config)
+            self.call_get_client_args()
             self.assert_create_endpoint_call(
                 m, socket_options=self.default_socket_options
             )
 
     def test_tcp_keepalive_enabled_case_insensitive(self):
-        scoped_config = {'tcp_keepalive': 'True'}
+        self.config_store.set_config_variable('tcp_keepalive', 'True')
         with mock.patch('botocore.args.EndpointCreator') as m:
-            self.call_get_client_args(scoped_config=scoped_config)
+            self.call_get_client_args()
             self.assert_create_endpoint_call(
                 m,
                 socket_options=self.default_socket_options
@@ -394,8 +406,29 @@ class TestCreateClientArgs(unittest.TestCase):
             client_args['endpoint'].host, 'http://sts.amazonaws.com'
         )
 
-    def test_sts_regional_endpoints_defaults_to_legacy_if_not_set(self):
+    def test_sts_endpoints_defaults_to_regional_if_not_set(self):
         self.config_store.set_config_variable('sts_regional_endpoints', None)
+        resolved_endpoint = 'https://resolved-endpoint'
+        resolved_region = 'resolved-region'
+        self._set_endpoint_bridge_resolve(
+            endpoint_url=resolved_endpoint, signing_region=resolved_region
+        )
+        client_args = self.call_get_client_args(
+            service_model=self._get_service_model('sts'),
+            region_name='us-west-2',
+            endpoint_url=None,
+        )
+        self.assertEqual(
+            client_args['endpoint'].host, 'https://resolved-endpoint'
+        )
+        self.assertEqual(
+            client_args['request_signer'].region_name, 'resolved-region'
+        )
+
+    def test_sts_regional_endpoints_set_to_legacy(self):
+        self.config_store.set_config_variable(
+            'sts_regional_endpoints', 'legacy'
+        )
         client_args = self.call_get_client_args(
             service_model=self._get_service_model('sts'),
             region_name='us-west-2',
@@ -473,7 +506,7 @@ class TestCreateClientArgs(unittest.TestCase):
         config = self.call_get_client_args(client_config=Config(retries=None))[
             'client_config'
         ]
-        self.assertEqual(config.retries, {'mode': 'legacy'})
+        self.assertEqual(config.retries, {'mode': 'standard'})
 
     def test_retry_mode_set_on_config_store(self):
         self.config_store.set_config_variable('retry_mode', 'standard')
@@ -679,6 +712,108 @@ class TestCreateClientArgs(unittest.TestCase):
         with self.assertRaises(exceptions.InvalidChecksumConfigError):
             self.call_get_client_args()
 
+    def test_account_id_endpoint_mode_set_on_config_store(self):
+        self.config_store.set_config_variable(
+            'account_id_endpoint_mode', 'preferred'
+        )
+        config = self.call_get_client_args()['client_config']
+        self.assertEqual(config.account_id_endpoint_mode, 'preferred')
+
+    def test_account_id_endpoint_mode_set_on_client_config(self):
+        config = self.call_get_client_args(
+            client_config=Config(account_id_endpoint_mode='required')
+        )['client_config']
+        self.assertEqual(config.account_id_endpoint_mode, 'required')
+
+    def test_account_id_endpoint_mode_client_config_overrides_config_store(
+        self,
+    ):
+        self.config_store.set_config_variable(
+            'account_id_endpoint_mode', 'preferred'
+        )
+        config = self.call_get_client_args(
+            client_config=Config(account_id_endpoint_mode='disabled')
+        )['client_config']
+        self.assertEqual(config.account_id_endpoint_mode, 'disabled')
+
+    def test_account_id_endpoint_mode_bad_value(self):
+        with self.assertRaises(exceptions.InvalidConfigError):
+            config = Config(account_id_endpoint_mode='foo')
+            self.call_get_client_args(client_config=config)
+        self.config_store.set_config_variable(
+            'account_id_endpoint_mode', 'foo'
+        )
+        with self.assertRaises(exceptions.InvalidConfigError):
+            self.call_get_client_args()
+
+    def test_account_id_endpoint_mode_disabled_on_unsigned_request(self):
+        self._set_endpoint_bridge_resolve(signature_version=UNSIGNED)
+        config = self.call_get_client_args()['client_config']
+        self.assertEqual(config.account_id_endpoint_mode, 'disabled')
+
+    def test_inject_host_prefix_default_client_config(self):
+        input_config = Config()
+        client_args = self.call_get_client_args(client_config=input_config)
+        config = client_args["client_config"]
+        self.assertEqual(config.inject_host_prefix, True)
+
+    def test_disable_host_prefix_injection_config_store(self):
+        self.config_store.set_config_variable(
+            "disable_host_prefix_injection",
+            True,
+        )
+        config = self.call_get_client_args()['client_config']
+        self.assertEqual(config.inject_host_prefix, False)
+
+    def test_inject_host_prefix_client_config_overrides_config_store(
+        self,
+    ):
+        self.config_store.set_config_variable(
+            "disable_host_prefix_injection",
+            False,
+        )
+        input_config = Config(inject_host_prefix=False)
+        client_args = self.call_get_client_args(client_config=input_config)
+        config = client_args['client_config']
+        self.assertEqual(config.inject_host_prefix, False)
+
+    def test_auth_scheme_preference_set_on_config_store(self):
+        self.config_store.set_config_variable(
+            'auth_scheme_preference', 'scheme1, scheme2 , \tscheme3 \t'
+        )
+        config = self.call_get_client_args()['client_config']
+        self.assertEqual(
+            config.auth_scheme_preference, 'scheme1,scheme2,scheme3'
+        )
+        self.assertNotIsInstance(
+            config.auth_scheme_preference, ClientConfigString
+        )
+
+    def test_auth_scheme_preference_set_on_client_config(self):
+        config = self.call_get_client_args(
+            client_config=Config(
+                auth_scheme_preference='scheme1, scheme2 , \tscheme3 \t'
+            )
+        )['client_config']
+        self.assertEqual(
+            config.auth_scheme_preference, 'scheme1,scheme2,scheme3'
+        )
+        self.assertIsInstance(
+            config.auth_scheme_preference, ClientConfigString
+        )
+
+    def test_auth_scheme_preference_bad_value(self):
+        with self.assertRaises(exceptions.InvalidConfigError):
+            config = Config(
+                auth_scheme_preference=['scheme1', 'scheme2', 'scheme3']
+            )
+            self.call_get_client_args(client_config=config)
+        self.config_store.set_config_variable(
+            'auth_scheme_preference', ['scheme1', 'scheme2', 'scheme3']
+        )
+        with self.assertRaises(exceptions.InvalidConfigError):
+            self.call_get_client_args()
+
 
 class TestEndpointResolverBuiltins(unittest.TestCase):
     def setUp(self):
@@ -718,10 +853,13 @@ class TestEndpointResolverBuiltins(unittest.TestCase):
         defaults = {
             'region_name': 'ca-central-1',
             'service_name': 'fooservice',
+            's3_disable_express_session_auth': False,
             's3_config': {},
             'endpoint_bridge': self.bridge,
             'client_endpoint_url': None,
             'legacy_endpoint_url': 'https://my.legacy.endpoint.com',
+            'credentials': None,
+            'account_id_endpoint_mode': 'preferred',
         }
         kwargs = {**defaults, **overrides}
         return self.args_create.compute_endpoint_resolver_builtin_defaults(
@@ -734,7 +872,7 @@ class TestEndpointResolverBuiltins(unittest.TestCase):
         self.assertEqual(bins['AWS::Region'], 'ca-central-1')
         self.assertEqual(bins['AWS::UseFIPS'], False)
         self.assertEqual(bins['AWS::UseDualStack'], False)
-        self.assertEqual(bins['AWS::STS::UseGlobalEndpoint'], True)
+        self.assertEqual(bins['AWS::STS::UseGlobalEndpoint'], False)
         self.assertEqual(bins['AWS::S3::UseGlobalEndpoint'], False)
         self.assertEqual(bins['AWS::S3::Accelerate'], False)
         self.assertEqual(bins['AWS::S3::ForcePathStyle'], False)
@@ -743,7 +881,10 @@ class TestEndpointResolverBuiltins(unittest.TestCase):
         self.assertEqual(
             bins['AWS::S3::DisableMultiRegionAccessPoints'], False
         )
+        self.assertEqual(bins['AWS::S3::DisableS3ExpressSessionAuth'], False)
         self.assertEqual(bins['SDK::Endpoint'], None)
+        self.assertEqual(bins['AWS::Auth::AccountId'], None)
+        self.assertEqual(bins['AWS::Auth::AccountIdEndpointMode'], 'preferred')
 
     def test_aws_region(self):
         bins = self.call_compute_endpoint_resolver_builtin_defaults(
@@ -788,7 +929,7 @@ class TestEndpointResolverBuiltins(unittest.TestCase):
         bins = self.call_compute_endpoint_resolver_builtin_defaults(
             region_name='us-west-2',
         )
-        self.assertEqual(bins['AWS::STS::UseGlobalEndpoint'], True)
+        self.assertEqual(bins['AWS::STS::UseGlobalEndpoint'], False)
 
     def test_aws_sts_global_endpoint_with_default_and_nonlegacy_region(self):
         bins = self.call_compute_endpoint_resolver_builtin_defaults(
@@ -907,3 +1048,88 @@ class TestEndpointResolverBuiltins(unittest.TestCase):
             legacy_endpoint_url='https://my.legacy.endpoint.com',
         )
         self.assertEqual(bins['SDK::Endpoint'], None)
+
+    def test_account_id_set_with_credentials(self):
+        bins = self.call_compute_endpoint_resolver_builtin_defaults(
+            credentials=Credentials(
+                access_key='foo', secret_key='bar', account_id='baz'
+            )
+        )
+        self.assertEqual(bins['AWS::Auth::AccountId'](), 'baz')
+
+    def test_account_id_endpoint_mode_set_to_disabled(self):
+        bins = self.call_compute_endpoint_resolver_builtin_defaults(
+            account_id_endpoint_mode='disabled'
+        )
+        self.assertEqual(bins['AWS::Auth::AccountIdEndpointMode'], 'disabled')
+
+    def test_disable_s3_express_session_auth_default(self):
+        bins = self.call_compute_endpoint_resolver_builtin_defaults()
+        self.assertEqual(bins['AWS::S3::DisableS3ExpressSessionAuth'], False)
+
+    def test_disable_s3_express_session_auth_set_to_false(self):
+        bins = self.call_compute_endpoint_resolver_builtin_defaults(
+            s3_disable_express_session_auth=False,
+        )
+        self.assertEqual(bins['AWS::S3::DisableS3ExpressSessionAuth'], False)
+
+    def test_disable_s3_express_session_auth_set_to_true(self):
+        bins = self.call_compute_endpoint_resolver_builtin_defaults(
+            s3_disable_express_session_auth=True,
+        )
+        self.assertEqual(bins['AWS::S3::DisableS3ExpressSessionAuth'], True)
+
+
+class TestProtocolPriorityList:
+    def test_all_parsers_accounted_for(self):
+        assert set(PRIORITY_ORDERED_SUPPORTED_PROTOCOLS) == set(
+            PROTOCOL_PARSERS.keys()
+        ), (
+            "The map of protocol names to parsers is out of sync with the priority "
+            "ordered list of protocols supported by botocore"
+        )
+
+    def test_all_serializers_accounted_for(self):
+        assert set(PRIORITY_ORDERED_SUPPORTED_PROTOCOLS) == set(
+            SERIALIZERS.keys()
+        ), (
+            "The map of protocol names to serializers is out of sync with the "
+            "priority ordered list of protocols supported by botocore"
+        )
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("scheme1, scheme2 , \tscheme3 \t", "scheme1,scheme2,scheme3"),
+        (
+            "scheme1, scheme2 \t scheme3 scheme4",
+            "scheme1,scheme2scheme3scheme4",
+        ),
+        (
+            "scheme1, scheme2   scheme3 scheme4     ",
+            "scheme1,scheme2scheme3scheme4",
+        ),
+        (",scheme1,, scheme2\t", "scheme1,scheme2"),
+    ],
+)
+def test_auth_scheme_preference_normalization(value, expected):
+    config_store = ConfigValueStore()
+    config_store.set_config_variable("auth_scheme_preference", value)
+
+    args_creator = args.ClientArgsCreator(
+        event_emitter=None,
+        user_agent=None,
+        response_parser_factory=None,
+        loader=None,
+        exceptions_factory=None,
+        config_store=config_store,
+        user_agent_creator=mock.Mock(),
+    )
+
+    config_kwargs = {}
+    args_creator._compute_auth_scheme_preference_config(
+        client_config=None, config_kwargs=config_kwargs
+    )
+
+    assert config_kwargs["auth_scheme_preference"] == expected

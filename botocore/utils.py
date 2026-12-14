@@ -22,6 +22,7 @@ import os
 import random
 import re
 import socket
+import tempfile
 import time
 import warnings
 import weakref
@@ -39,20 +40,21 @@ import botocore.awsrequest
 import botocore.httpsession
 
 # IP Regexes retained for backwards compatibility
-from botocore.compat import HEX_PAT  # noqa: F401
-from botocore.compat import IPV4_PAT  # noqa: F401
-from botocore.compat import IPV6_ADDRZ_PAT  # noqa: F401
-from botocore.compat import IPV6_PAT  # noqa: F401
-from botocore.compat import LS32_PAT  # noqa: F401
-from botocore.compat import UNRESERVED_PAT  # noqa: F401
-from botocore.compat import ZONE_ID_PAT  # noqa: F401
 from botocore.compat import (
     HAS_CRT,
+    HEX_PAT,  # noqa: F401
+    IPV4_PAT,  # noqa: F401
     IPV4_RE,
+    IPV6_ADDRZ_PAT,  # noqa: F401
     IPV6_ADDRZ_RE,
+    IPV6_PAT,  # noqa: F401
+    LS32_PAT,  # noqa: F401
     MD5_AVAILABLE,
+    UNRESERVED_PAT,  # noqa: F401
     UNSAFE_URL_CHARS,
+    ZONE_ID_PAT,  # noqa: F401
     OrderedDict,
+    get_current_datetime,
     get_md5,
     get_tzinfo_options,
     json,
@@ -87,6 +89,13 @@ from botocore.exceptions import (
     UnsupportedS3ControlArnError,
     UnsupportedS3ControlConfigurationError,
 )
+from botocore.plugin import (
+    PluginContext,
+    reset_plugin_context,
+    set_plugin_context,
+)
+from botocore.service_module_names import SERVICE_MODULE_NAMES
+from botocore.useragent import register_feature_id
 
 logger = logging.getLogger(__name__)
 DEFAULT_METADATA_SERVICE_TIMEOUT = 1
@@ -103,6 +112,9 @@ RETRYABLE_HTTP_ERRORS = (
     EndpointConnectionError,
     ConnectionClosedError,
     ConnectTimeoutError,
+)
+INVALID_CREDENTIAL_ERROR_CODES = frozenset(
+    ('ExpiredToken', 'ExpiredTokenException')
 )
 S3_ACCELERATE_WHITELIST = ['dualstack']
 # In switching events from using service name / endpoint prefix to service
@@ -137,7 +149,6 @@ EVENT_ALIASES = {
     "elasticfilesystem": "efs",
     "elasticloadbalancing": "elastic-load-balancing",
     "elasticmapreduce": "emr",
-    "elastictranscoder": "elastic-transcoder",
     "elb": "elastic-load-balancing",
     "elbv2": "elastic-load-balancing-v2",
     "email": "ses",
@@ -161,7 +172,6 @@ EVENT_ALIASES = {
     "models.lex": "lex-model-building-service",
     "monitoring": "cloudwatch",
     "mturk-requester": "mturk",
-    "opsworks-cm": "opsworkscm",
     "resourcegroupstaggingapi": "resource-groups-tagging-api",
     "route53": "route-53",
     "route53domains": "route-53-domains",
@@ -183,6 +193,15 @@ EVENT_ALIASES = {
 CHECKSUM_HEADER_PATTERN = re.compile(
     r'^X-Amz-Checksum-([a-z0-9]*)$',
     flags=re.IGNORECASE,
+)
+
+PRIORITY_ORDERED_SUPPORTED_PROTOCOLS = (
+    'json',
+    'rest-json',
+    'rest-xml',
+    'smithy-rpc-v2-cbor',
+    'query',
+    'ec2',
 )
 
 
@@ -248,20 +267,33 @@ def has_header(header_name, headers):
         return header_name.lower() in [key.lower() for key in headers.keys()]
 
 
+_TABLED_MODULE_NAMES = frozenset(SERVICE_MODULE_NAMES.values())
+
+
 def get_service_module_name(service_model):
     """Returns the module name for a service
 
-    This is the value used in both the documentation and client class name
+    This is the value used in both the documentation and client class name.
+
+    The name is taken from ``SERVICE_MODULE_NAMES`` when the ``serviceId``
+    has an entry there, otherwise derived from the ``serviceId`` itself.
+
+    :raises ValueError: if the derived name is already used by an entry in
+        ``SERVICE_MODULE_NAMES``.
     """
-    name = service_model.metadata.get(
-        'serviceAbbreviation',
-        service_model.metadata.get(
-            'serviceFullName', service_model.service_name
-        ),
-    )
-    name = name.replace('Amazon', '')
-    name = name.replace('AWS', '')
-    name = re.sub(r'\W+', '', name)
+    service_id = service_model.metadata.get('serviceId')
+    if service_id is None:
+        return service_model.service_name
+    if service_id in SERVICE_MODULE_NAMES:
+        return SERVICE_MODULE_NAMES[service_id]
+    name = re.sub(r'\W+', '', service_id)
+    if name in _TABLED_MODULE_NAMES:
+        raise ValueError(
+            f'serviceId {service_id!r} derives the module name {name!r}, '
+            f'which is already used by another service in '
+            f'SERVICE_MODULE_NAMES. Record a different name for '
+            f'{service_id!r} in that table.'
+        )
     return name
 
 
@@ -355,10 +387,34 @@ def is_global_accesspoint(context):
     return is_global
 
 
+def create_nested_client(session, service_name, **kwargs):
+    # If a client is created from within a plugin based on the environment variable,
+    # an infinite loop could arise.  Any clients created from within another client
+    # must use this method to prevent infinite loops.
+    ctx = PluginContext(plugins="DISABLED")
+    token = set_plugin_context(ctx)
+    try:
+        return session.create_client(service_name, **kwargs)
+    finally:
+        reset_plugin_context(token)
+
+
 class _RetriesExceededError(Exception):
     """Internal exception used when the number of retries are exceeded."""
 
     pass
+
+
+class _IMDSCredentialsUnavailable(dict):
+    """The result when IMDS returns no credentials, with the reason why.
+
+    It behaves like an empty dict, so existing checks for missing credentials
+    still work. A failed refresh uses the reason in the warning it logs.
+    """
+
+    def __init__(self, reason):
+        super().__init__()
+        self.reason = reason
 
 
 class BadIMDSRequestError(Exception):
@@ -427,7 +483,7 @@ class IMDSFetcher:
         else:
             chosen_base_url = METADATA_BASE_URL
 
-        logger.debug(f"IMDS ENDPOINT: {chosen_base_url}")
+        logger.debug("IMDS ENDPOINT: %s", chosen_base_url)
         if not is_valid_uri(chosen_base_url):
             raise InvalidIMDSEndpointError(endpoint=chosen_base_url)
 
@@ -501,6 +557,7 @@ class IMDSFetcher:
         if token is not None:
             headers['x-aws-ec2-metadata-token'] = token
         self._add_user_agent(headers)
+        last_failure = None
         for i in range(self._num_attempts):
             try:
                 request = botocore.awsrequest.AWSRequest(
@@ -509,6 +566,9 @@ class IMDSFetcher:
                 response = self._session.send(request.prepare())
                 if not retry_func(response):
                     return response
+                last_failure = f'HTTP {response.status_code}'
+                if response.status_code == 200:
+                    last_failure += ' with an empty or invalid body'
             except RETRYABLE_HTTP_ERRORS as e:
                 logger.debug(
                     "Caught retryable HTTP exception while making metadata "
@@ -517,7 +577,11 @@ class IMDSFetcher:
                     e,
                     exc_info=True,
                 )
-        raise self._RETRIES_EXCEEDED_ERROR_CLS()
+                last_failure = str(e)
+        error = self._RETRIES_EXCEEDED_ERROR_CLS()
+        # Attach the last failure so callers can report why the request failed.
+        error.last_failure = last_failure
+        raise error
 
     def _add_user_agent(self, headers):
         if self._user_agent is not None:
@@ -571,6 +635,17 @@ class InstanceMetadataFetcher(IMDSFetcher):
     ]
 
     def retrieve_iam_role_credentials(self):
+        # Extends expiry so callers using this fetcher directly keep static
+        # stability during IMDS outages. InstanceMetadataProvider calls
+        # _retrieve_iam_role_credentials instead, since its credentials
+        # already provide static stability.
+        credentials = self._retrieve_iam_role_credentials()
+        if not credentials:
+            return {}
+        self._evaluate_expiration(credentials)
+        return credentials
+
+    def _retrieve_iam_role_credentials(self):
         try:
             token = self._fetch_metadata_token()
             role_name = self._get_iam_role(token)
@@ -583,7 +658,6 @@ class InstanceMetadataFetcher(IMDSFetcher):
                     'token': credentials['Token'],
                     'expiry_time': credentials['Expiration'],
                 }
-                self._evaluate_expiration(credentials)
                 return credentials
             else:
                 # IMDS can return a 200 response that has a JSON formatted
@@ -600,16 +674,32 @@ class InstanceMetadataFetcher(IMDSFetcher):
                         'credentials: %s.',
                         credentials,
                     )
-                return {}
-        except self._RETRIES_EXCEEDED_ERROR_CLS:
+                    return _IMDSCredentialsUnavailable(
+                        f"IMDS returned {credentials['Code']}: "
+                        f"{credentials['Message']}"
+                    )
+                missing = [
+                    field
+                    for field in self._REQUIRED_CREDENTIAL_FIELDS
+                    if field not in credentials
+                ]
+                return _IMDSCredentialsUnavailable(
+                    f"IMDS response did not contain: {', '.join(missing)}"
+                )
+        except self._RETRIES_EXCEEDED_ERROR_CLS as e:
             logger.debug(
                 "Max number of attempts exceeded (%s) when "
                 "attempting to retrieve data from metadata service.",
                 self._num_attempts,
             )
+            reason = f'IMDS request failed after {self._num_attempts} attempts'
+            last_failure = getattr(e, 'last_failure', None)
+            if last_failure:
+                reason += f', last failure: {last_failure}'
+            return _IMDSCredentialsUnavailable(reason)
         except BadIMDSRequestError as e:
             logger.debug("Bad IMDS request: %s", e.request)
-        return {}
+            return _IMDSCredentialsUnavailable('IMDS rejected the request')
 
     def _get_iam_role(self, token=None):
         return self._get_request(
@@ -667,7 +757,7 @@ class InstanceMetadataFetcher(IMDSFetcher):
             )
             jitter = random.randint(120, 600)  # Between 2 to 10 minutes
             refresh_interval_with_jitter = refresh_interval + jitter
-            current_time = datetime.datetime.utcnow()
+            current_time = get_current_datetime()
             refresh_offset = datetime.timedelta(
                 seconds=refresh_interval_with_jitter
             )
@@ -678,14 +768,15 @@ class InstanceMetadataFetcher(IMDSFetcher):
                     "%Y-%m-%dT%H:%M:%SZ"
                 )
                 logger.info(
-                    f"Attempting credential expiration extension due to a "
-                    f"credential service availability issue. A refresh of "
-                    f"these credentials will be attempted again within "
-                    f"the next {refresh_interval_with_jitter/60:.0f} minutes."
+                    "Attempting credential expiration extension due to a "
+                    "credential service availability issue. A refresh of "
+                    "these credentials will be attempted again within "
+                    "the next %.0f minutes.",
+                    refresh_interval_with_jitter / 60,
                 )
         except ValueError:
             logger.debug(
-                f"Unable to parse expiry_time in {credentials['expiry_time']}"
+                "Unable to parse expiry_time in %s", credentials['expiry_time']
             )
 
 
@@ -1546,7 +1637,9 @@ def _get_new_endpoint(original_endpoint, new_endpoint, use_new_scheme=True):
         '',
     )
     final_endpoint = urlunsplit(final_endpoint_components)
-    logger.debug(f'Updating URI from {original_endpoint} to {final_endpoint}')
+    logger.debug(
+        'Updating URI from %s to %s', original_endpoint, final_endpoint
+    )
     return final_endpoint
 
 
@@ -1797,17 +1890,24 @@ class S3RegionRedirectorv2:
 
         if new_region is None:
             logger.debug(
-                f"S3 client configured for region {client_region} but the "
-                f"bucket {bucket} is not in that region and the proper region "
-                "could not be automatically determined."
+                "S3 client configured for region %s but the "
+                "bucket %s is not in that region and the proper region "
+                "could not be automatically determined.",
+                client_region,
+                bucket,
             )
             return
 
         logger.debug(
-            f"S3 client configured for region {client_region} but the bucket {bucket} "
-            f"is in region {new_region}; Please configure the proper region to "
-            f"avoid multiple unnecessary redirects and signing attempts."
+            "S3 client configured for region %s but the bucket %s "
+            "is in region %s; Please configure the proper region to "
+            "avoid multiple unnecessary redirects and signing attempts.",
+            client_region,
+            bucket,
+            new_region,
         )
+        register_feature_id('S3_REGION_REDIRECT')
+
         # Adding the new region to _cache will make construct_endpoint() to
         # use the new region as value for the AWS::Region builtin parameter.
         self._cache[bucket] = new_region
@@ -1853,21 +1953,19 @@ class S3RegionRedirectorv2:
         service_response = response[1]
         response_headers = service_response['ResponseMetadata']['HTTPHeaders']
         if 'x-amz-bucket-region' in response_headers:
-            return response_headers['x-amz-bucket-region']
-
+            region = response_headers['x-amz-bucket-region']
         # Next, check the error body
-        region = service_response.get('Error', {}).get('Region', None)
-        if region is not None:
-            return region
-
-        # Finally, HEAD the bucket. No other choice sadly.
-        try:
-            response = self._client.head_bucket(Bucket=bucket)
-            headers = response['ResponseMetadata']['HTTPHeaders']
-        except ClientError as e:
-            headers = e.response['ResponseMetadata']['HTTPHeaders']
-
-        region = headers.get('x-amz-bucket-region', None)
+        elif r := service_response.get('Error', {}).get('Region', None):
+            region = r
+        else:
+            # Finally, HEAD the bucket. No other choice sadly.
+            try:
+                response = self._client.head_bucket(Bucket=bucket)
+                headers = response['ResponseMetadata']['HTTPHeaders']
+            except ClientError as e:
+                headers = e.response['ResponseMetadata']['HTTPHeaders']
+            region = headers.get('x-amz-bucket-region', None)
+        validate_region_name(region)
         return region
 
     def set_request_url(self, old_url, new_endpoint, **kwargs):
@@ -1889,6 +1987,7 @@ class S3RegionRedirectorv2:
         if bucket is not None and bucket in self._cache:
             new_region = self._cache.get(bucket)
             builtins['AWS::Region'] = new_region
+            register_feature_id('S3_REGION_REDIRECT')
 
     def annotate_request_context(self, params, context, **kwargs):
         """Store the bucket name in context for later use when redirecting.
@@ -1995,16 +2094,21 @@ class S3RegionRedirector:
 
         if new_region is None:
             logger.debug(
-                f"S3 client configured for region {client_region} but the bucket {bucket} is not "
+                "S3 client configured for region %s but the bucket %s is not "
                 "in that region and the proper region could not be "
-                "automatically determined."
+                "automatically determined.",
+                client_region,
+                bucket,
             )
             return
 
         logger.debug(
-            f"S3 client configured for region {client_region} but the bucket {bucket} is in region"
-            f" {new_region}; Please configure the proper region to avoid multiple "
-            "unnecessary redirects and signing attempts."
+            "S3 client configured for region %s but the bucket %s is in region"
+            " %s; Please configure the proper region to avoid multiple "
+            "unnecessary redirects and signing attempts.",
+            client_region,
+            bucket,
+            new_region,
         )
         endpoint = self._endpoint_resolver.resolve('s3', new_region)
         endpoint = endpoint['endpoint_url']
@@ -2423,7 +2527,7 @@ class S3EndpointSetter:
             )
         )
         logger.debug(
-            f'Updating URI from {request.url} to {accesspoint_endpoint}'
+            'Updating URI from %s to %s', request.url, accesspoint_endpoint
         )
         request.url = accesspoint_endpoint
 
@@ -2723,7 +2827,7 @@ class S3ControlEndpointSetter:
             )
         )
         logger.debug(
-            f'Updating URI from {request.url} to {arn_details_endpoint}'
+            'Updating URI from %s to %s', request.url, arn_details_endpoint
         )
         request.url = arn_details_endpoint
 
@@ -3062,6 +3166,9 @@ class ContainerMetadataFetcher:
 
     def _validate_allowed_url(self, full_url):
         parsed = botocore.compat.urlparse(full_url)
+
+        if parsed.scheme == 'https':
+            return
         if self._is_loopback_address(parsed.hostname):
             return
         is_whitelisted_host = self._check_if_whitelisted_host(parsed.hostname)
@@ -3238,14 +3345,14 @@ def calculate_md5(body, **kwargs):
 
 def _calculate_md5_from_bytes(body_bytes):
     """This function has been deprecated, but is kept for backwards compatibility."""
-    md5 = get_md5(body_bytes)
+    md5 = get_md5(body_bytes, usedforsecurity=False)
     return md5.digest()
 
 
 def _calculate_md5_from_file(fileobj):
     """This function has been deprecated, but is kept for backwards compatibility."""
     start_position = fileobj.tell()
-    md5 = get_md5()
+    md5 = get_md5(usedforsecurity=False)
     for chunk in iter(lambda: fileobj.read(1024 * 1024), b''):
         md5.update(chunk)
     fileobj.seek(start_position)
@@ -3259,6 +3366,26 @@ def _is_s3express_request(params):
     return endpoint_properties.get('backend') == 'S3Express'
 
 
+def get_checksum_algorithm_headers(params):
+    """
+    Returns the a list of header names from the request which start with
+    "x-amz-checksum-", otherwise returns an empty list.
+
+    This function is considered private and subject to abrupt breaking changes or
+    removal without prior announcement. Please do not use it directly.
+    """
+    headers = params['headers']
+    checksum_headers = []
+
+    # If a header matching the x-amz-checksum-* pattern is present, we
+    # extract and return the algorithm name.
+    for header in headers:
+        match = CHECKSUM_HEADER_PATTERN.match(header)
+        if match:
+            checksum_headers.append(header)
+    return checksum_headers
+
+
 def has_checksum_header(params):
     """
     Checks if a header starting with "x-amz-checksum-" is provided in a request.
@@ -3266,15 +3393,7 @@ def has_checksum_header(params):
     This function is considered private and subject to abrupt breaking changes or
     removal without prior announcement. Please do not use it directly.
     """
-    headers = params['headers']
-
-    # If a header matching the x-amz-checksum-* pattern is present, we
-    # assume a checksum has already been provided by the user.
-    for header in headers:
-        if CHECKSUM_HEADER_PATTERN.match(header):
-            return True
-
-    return False
+    return bool(get_checksum_algorithm_headers(params))
 
 
 def conditionally_calculate_checksum(params, **kwargs):
@@ -3355,7 +3474,7 @@ class SSOTokenLoader:
 
     def __call__(self, start_url, session_name=None):
         cache_key = self._generate_cache_key(start_url, session_name)
-        logger.debug(f'Checking for cached token at: {cache_key}')
+        logger.debug('Checking for cached token at: %s', cache_key)
         if cache_key not in self._cache:
             name = start_url
             if session_name is not None:
@@ -3363,8 +3482,17 @@ class SSOTokenLoader:
             error_msg = f'Token for {name} does not exist'
             raise SSOTokenLoadError(error_msg=error_msg)
 
-        token = self._cache[cache_key]
-        if 'accessToken' not in token or 'expiresAt' not in token:
+        try:
+            # The cache raises KeyError when the file isn't valid JSON. Reading
+            # and parsing the expiration fails on a malformed token.
+            token = self._cache[cache_key]
+            expires_at = token['expiresAt']
+            if not isinstance(expires_at, datetime.datetime):
+                dateutil.parser.parse(expires_at)
+            valid = 'accessToken' in token
+        except (KeyError, TypeError, ValueError, OverflowError):
+            valid = False
+        if not valid:
             error_msg = f'Token for {start_url} is invalid'
             raise SSOTokenLoadError(error_msg=error_msg)
         return token
@@ -3391,7 +3519,9 @@ class EventbridgeSignerSetter:
     def set_endpoint_url(self, params, context, **kwargs):
         if 'eventbridge_endpoint' in context:
             endpoint = context['eventbridge_endpoint']
-            logger.debug(f"Rewriting URL from {params['url']} to {endpoint}")
+            logger.debug(
+                "Rewriting URL from %s to %s", params['url'], endpoint
+            )
             params['url'] = endpoint
 
     def check_for_global_endpoint(self, params, context, **kwargs):
@@ -3532,16 +3662,20 @@ class JSONFileCache:
             file_content = self._dumps(value)
         except (TypeError, ValueError):
             raise ValueError(
-                f"Value cannot be cached, must be "
-                f"JSON serializable: {value}"
+                f"Value cannot be cached, must be JSON serializable: {value}"
             )
         if not os.path.isdir(self._working_dir):
-            os.makedirs(self._working_dir)
-        with os.fdopen(
-            os.open(full_key, os.O_WRONLY | os.O_CREAT, 0o600), 'w'
-        ) as f:
-            f.truncate()
+            os.makedirs(self._working_dir, exist_ok=True)
+
+        temp_fd, temp_path = tempfile.mkstemp(
+            dir=self._working_dir, suffix='.tmp'
+        )
+        with os.fdopen(temp_fd, 'w') as f:
             f.write(file_content)
+            f.flush()
+            os.fsync(f.fileno())
+
+        os.replace(temp_path, full_key)
 
     def _convert_cache_key(self, cache_key):
         full_path = os.path.join(self._working_dir, cache_key + '.json')
@@ -3555,10 +3689,29 @@ class JSONFileCache:
         return value
 
 
+def generate_login_cache_key(sign_in_session_name):
+    return hashlib.sha256(sign_in_session_name.encode('utf-8')).hexdigest()
+
+
 def is_s3express_bucket(bucket):
     if bucket is None:
         return False
     return bucket.endswith('--x-s3')
+
+
+def get_token_from_environment(signing_name, environ=None):
+    if not isinstance(signing_name, str) or not signing_name.strip():
+        return None
+
+    if environ is None:
+        environ = os.environ
+    env_var = _get_bearer_env_var_name(signing_name)
+    return environ.get(env_var)
+
+
+def _get_bearer_env_var_name(signing_name):
+    bearer_name = signing_name.replace('-', '_').replace(' ', '_').upper()
+    return f"AWS_BEARER_TOKEN_{bearer_name}"
 
 
 # This parameter is not part of the public interface and is subject to abrupt
@@ -3596,7 +3749,6 @@ CLIENT_NAME_TO_HYPHENIZED_SERVICE_ID_OVERRIDES = {
     'ds-data': 'directory-service-data',
     'dynamodbstreams': 'dynamodb-streams',
     'elasticbeanstalk': 'elastic-beanstalk',
-    'elastictranscoder': 'elastic-transcoder',
     'elb': 'elastic-load-balancing',
     'elbv2': 'elastic-load-balancing-v2',
     'es': 'elasticsearch-service',
@@ -3604,8 +3756,6 @@ CLIENT_NAME_TO_HYPHENIZED_SERVICE_ID_OVERRIDES = {
     'globalaccelerator': 'global-accelerator',
     'iot-data': 'iot-data-plane',
     'iot-jobs-data': 'iot-jobs-data-plane',
-    'iotevents-data': 'iot-events-data',
-    'iotevents': 'iot-events',
     'iotwireless': 'iot-wireless',
     'kinesisanalytics': 'kinesis-analytics',
     'kinesisanalyticsv2': 'kinesis-analytics-v2',
@@ -3633,3 +3783,32 @@ CLIENT_NAME_TO_HYPHENIZED_SERVICE_ID_OVERRIDES = {
     'stepfunctions': 'sfn',
     'storagegateway': 'storage-gateway',
 }
+
+
+def get_login_token_cache_directory():
+    """Returns which directory contains the login_session token files"""
+    if 'AWS_LOGIN_CACHE_DIRECTORY' in os.environ:
+        path = os.path.expandvars(os.environ['AWS_LOGIN_CACHE_DIRECTORY'])
+        path = os.path.expanduser(path)
+        return path
+    else:
+        return os.path.expanduser(os.path.join('~', '.aws', 'login', 'cache'))
+
+
+class LoginTokenLoader:
+    """Loads and saves login access tokens to disk"""
+
+    def __init__(self, cache=None):
+        if cache is None:
+            cache = {}
+        self._cache = cache
+
+    def save_token(self, session_name, token):
+        cache_key = generate_login_cache_key(session_name)
+        self._cache[cache_key] = token
+
+    def load_token(self, session_name):
+        cache_key = generate_login_cache_key(session_name)
+        if cache_key not in self._cache:
+            return None
+        return self._cache[cache_key]

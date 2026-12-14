@@ -18,17 +18,19 @@ import weakref
 import botocore
 import botocore.auth
 from botocore.awsrequest import create_request_object, prepare_request_dict
-from botocore.compat import OrderedDict
+from botocore.compat import OrderedDict, get_current_datetime
 from botocore.exceptions import (
     ParamValidationError,
     UnknownClientMethodError,
     UnknownSignatureVersionError,
     UnsupportedSignatureVersionError,
 )
-from botocore.utils import ArnParser, datetime2timestamp
-
-# Keep these imported.  There's pre-existing code that uses them.
-from botocore.utils import fix_s3_host  # noqa
+from botocore.tokens import FrozenAuthToken
+from botocore.utils import (
+    ArnParser,
+    datetime2timestamp,
+    fix_s3_host,  # noqa: F401
+)
 
 
 class RequestSigner:
@@ -196,6 +198,17 @@ class RequestSigner:
                     raise e
 
             auth.add_auth(request)
+            # Record the access key that signed this request unless it used alternate
+            # credentials supplied per-request (request_credentials) or resolved from
+            # an identity cache (identity_cache).
+            if signing_context.get('request_credentials') or (
+                signing_context.get('identity_cache') is not None
+            ):
+                return
+            credentials = getattr(auth, 'credentials', None)
+            access_key = getattr(credentials, 'access_key', None)
+            if access_key is not None:
+                request.context['signing_access_key'] = access_key
 
     def _resolve_identity_cache(self, kwargs, cache, cache_key):
         kwargs['identity_cache'] = cache
@@ -235,6 +248,7 @@ class RequestSigner:
             region_name=region_name,
             signature_version=signature_version,
             context=context,
+            operation_name=operation_name,
         )
 
         if response is not None:
@@ -285,9 +299,12 @@ class RequestSigner:
             )
 
         if cls.REQUIRES_TOKEN is True:
-            frozen_token = None
-            if self._auth_token is not None:
+            if self._auth_token and not isinstance(
+                self._auth_token, FrozenAuthToken
+            ):
                 frozen_token = self._auth_token.get_frozen_token()
+            else:
+                frozen_token = self._auth_token
             auth = cls(frozen_token)
             return auth
 
@@ -723,7 +740,7 @@ class S3PostPresigner:
         policy = {}
 
         # Create an expiration date for the policy
-        datetime_now = datetime.datetime.utcnow()
+        datetime_now = get_current_datetime()
         expire_date = datetime_now + datetime.timedelta(seconds=expires_in)
         policy['expiration'] = expire_date.strftime(botocore.auth.ISO8601)
 
@@ -752,6 +769,17 @@ def generate_presigned_url(
     self, ClientMethod, Params=None, ExpiresIn=3600, HttpMethod=None
 ):
     """Generate a presigned url given a client, its method, and arguments
+
+    .. warning::
+
+        For backwards compatibility, S3 presigned URLs use Signature
+        Version 2 by default in regions where S3 supports it. As a result,
+        some ``Params`` entries are not signed. Some headers, including the
+        conditionals and ``Range``, are also silently dropped.
+
+        It is recommended to configure the S3 client with Signature
+        Version 4 by setting ``signature_version='s3v4'`` in the client's
+        ``Config``.
 
     :type ClientMethod: string
     :param ClientMethod: The client method to presign for
@@ -916,6 +944,8 @@ def generate_presigned_post(
 
     if conditions is None:
         conditions = []
+    else:
+        conditions = conditions.copy()
 
     context = {
         'is_presign_request': True,

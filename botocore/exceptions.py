@@ -46,6 +46,25 @@ class BotoCoreError(Exception):
         return _exception_from_packed_args, (self.__class__, None, self.kwargs)
 
 
+class RefreshNonRecoverableError:
+    """Marker for refresh failures that should bypass refresh backoff and be
+    raised immediately to the caller.
+
+    This class is intended to be mixed into provider-specific exceptions and
+    is not raised directly.
+    """
+
+
+class RefreshNonRecoverableWhenCredentialsExpiredError:
+    """Marker for refresh failures that are non-recoverable only once the
+    cached credentials have expired.
+
+    While the cached credentials are still valid, the refresh backs off and
+    they continue to be used. This class is intended to be mixed into
+    provider-specific exceptions and is not raised directly.
+    """
+
+
 class DataNotFoundError(BotoCoreError):
     """
     The data associated with a particular path could not be loaded.
@@ -173,7 +192,9 @@ class NoAuthTokenError(BotoCoreError):
     fmt = 'Unable to locate authorization token'
 
 
-class TokenRetrievalError(BotoCoreError):
+class TokenRetrievalError(
+    BotoCoreError, RefreshNonRecoverableWhenCredentialsExpiredError
+):
     """
     Error attempting to retrieve a token from a remote source.
 
@@ -183,6 +204,12 @@ class TokenRetrievalError(BotoCoreError):
     """
 
     fmt = 'Error when retrieving token from {provider}: {error_msg}'
+
+
+class UnknownTokenProviderError(BotoCoreError):
+    """Tried to insert before/after an unregistered token provider."""
+
+    fmt = 'Token provider named {name} not found.'
 
 
 class PartialCredentialsError(BotoCoreError):
@@ -351,7 +378,7 @@ class ValidationError(BotoCoreError):
     :ivar type_name: The name of the underlying type.
     """
 
-    fmt = "Invalid value ('{value}') for param {param} " "of type {type_name} "
+    fmt = "Invalid value ('{value}') for param {param} of type {type_name} "
 
 
 class ParamValidationError(BotoCoreError):
@@ -371,8 +398,7 @@ class UnknownKeyError(ValidationError):
     """
 
     fmt = (
-        "Unknown key '{value}' for param '{param}'.  Must be one "
-        "of: {choices}"
+        "Unknown key '{value}' for param '{param}'.  Must be one of: {choices}"
     )
 
 
@@ -482,9 +508,7 @@ class WaiterError(BotoCoreError):
 class IncompleteReadError(BotoCoreError):
     """HTTP response did not return expected number of bytes."""
 
-    fmt = (
-        '{actual_bytes} read, but total bytes ' 'expected is {expected_bytes}.'
-    )
+    fmt = '{actual_bytes} read, but total bytes expected is {expected_bytes}.'
 
 
 class InvalidExpressionError(BotoCoreError):
@@ -722,7 +746,9 @@ class InfiniteLoopConfigError(InvalidConfigError):
     )
 
 
-class RefreshWithMFAUnsupportedError(BotoCoreError):
+class RefreshWithMFAUnsupportedError(
+    BotoCoreError, RefreshNonRecoverableError
+):
     fmt = 'Cannot refresh credentials: MFA token required.'
 
 
@@ -761,16 +787,48 @@ class SSOError(BotoCoreError):
     )
 
 
-class SSOTokenLoadError(SSOError):
+class SSOTokenLoadError(SSOError, RefreshNonRecoverableError):
     fmt = "Error loading SSO Token: {error_msg}"
 
 
-class UnauthorizedSSOTokenError(SSOError):
+class UnauthorizedSSOTokenError(SSOError, RefreshNonRecoverableError):
     fmt = (
         "The SSO session associated with this profile has expired or is "
         "otherwise invalid. To refresh this SSO session run aws sso login "
         "with the corresponding profile."
     )
+
+
+class LoginError(BotoCoreError):
+    fmt = (
+        "An unspecified error happened when resolving AWS credentials or "
+        "refreshing a login session profile."
+    )
+
+
+class LoginRefreshRequired(LoginError, RefreshNonRecoverableError):
+    fmt = "Your session has expired or credentials have changed. Please reauthenticate using 'aws login'."
+
+
+class LoginInsufficientPermissions(LoginError, RefreshNonRecoverableError):
+    fmt = (
+        "Unable to create or refresh login credentials due to insufficient "
+        "permissions. You may be missing permission for the 'signin:CreateOAuth2Token' action."
+    )
+
+
+class LoginTokenLoadError(LoginError):
+    fmt = "Error loading login session token: {error_msg}"
+
+
+class LoginInvalidCachedTokenError(
+    LoginTokenLoadError, RefreshNonRecoverableError
+):
+    pass
+
+
+class LoginAuthorizationCodeError(LoginError):
+    fmt = "Error loading or redeeming a login authorization code: {error_msg} "
 
 
 class CapacityNotAvailableError(BotoCoreError):
@@ -822,4 +880,13 @@ class InvalidChecksumConfigError(BotoCoreError):
     fmt = (
         'Unsupported configuration value for {config_key}. '
         'Expected one of {valid_options} but got {config_value}.'
+    )
+
+
+class UnsupportedServiceProtocolsError(BotoCoreError):
+    """Error when a service does not use any protocol supported by botocore."""
+
+    fmt = (
+        'Botocore supports {botocore_supported_protocols}, but service {service} only '
+        'supports {service_supported_protocols}.'
     )

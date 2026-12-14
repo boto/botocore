@@ -15,8 +15,13 @@
 import pytest
 
 from botocore.compat import HAS_CRT
+from botocore.config import Config
 from botocore.exceptions import FlexibleChecksumError
 from tests import ClientHTTPStubber, patch_load_service_model
+from tests.functional.test_useragent import (
+    get_captured_ua_strings,
+    parse_registered_feature_ids,
+)
 
 TEST_CHECKSUM_SERVICE_MODEL = {
     "version": "2.0",
@@ -48,6 +53,11 @@ TEST_CHECKSUM_SERVICE_MODEL = {
                     "CRC64NVME",
                     "SHA1",
                     "SHA256",
+                    "SHA512",
+                    "MD5",
+                    "XXHASH64",
+                    "XXHASH3",
+                    "XXHASH128",
                 ],
             },
         },
@@ -69,6 +79,11 @@ TEST_CHECKSUM_SERVICE_MODEL = {
                     "CRC64NVME",
                     "SHA1",
                     "SHA256",
+                    "SHA512",
+                    "MD5",
+                    "XXHASH64",
+                    "XXHASH3",
+                    "XXHASH128",
                 ],
             },
         },
@@ -76,7 +91,18 @@ TEST_CHECKSUM_SERVICE_MODEL = {
     "shapes": {
         "ChecksumAlgorithm": {
             "type": "string",
-            "enum": {"CRC32", "CRC32C", "CRC64NVME", "SHA1", "SHA256"},
+            "enum": {
+                "CRC32",
+                "CRC32C",
+                "CRC64NVME",
+                "SHA1",
+                "SHA256",
+                "SHA512",
+                "MD5",
+                "XXHASH64",
+                "XXHASH3",
+                "XXHASH128",
+            },
             "member": {"shape": "MockOpParam"},
         },
         "ValidationMode": {"type": "string", "enum": {"ENABLE"}},
@@ -123,11 +149,19 @@ TEST_CHECKSUM_SERVICE_MODEL = {
                     "location": "header",
                     "locationName": "x-amz-request-algorithm",
                 },
+                "ChecksumMD5": {
+                    "shape": "ChecksumMD5",
+                    "location": "header",
+                    "locationName": "x-amz-checksum-md5",
+                },
             },
             "payload": "body",
         },
         "SomeOutput": {
             "type": "structure",
+        },
+        "ChecksumMD5": {
+            "type": "string",
         },
     },
 }
@@ -149,7 +183,7 @@ TEST_CHECKSUM_RULESET = {
 }
 
 
-def setup_test_client(patched_session, monkeypatch):
+def setup_test_client(patched_session, monkeypatch, config=None):
     patch_load_service_model(
         patched_session,
         monkeypatch,
@@ -157,8 +191,7 @@ def setup_test_client(patched_session, monkeypatch):
         TEST_CHECKSUM_RULESET,
     )
     return patched_session.create_client(
-        "testservice",
-        region_name="us-west-2",
+        "testservice", region_name="us-west-2", config=config
     )
 
 
@@ -197,6 +230,14 @@ def _request_checksum_calculation_cases():
                 "x-amz-checksum-sha256": "ZOyIygCyaOW6GjVnihtTFtIS9PNmskdyMlNKiuyjfzw=",
             },
         ),
+        (
+            "SHA512",
+            request_payload,
+            {
+                "x-amz-request-algorithm": "SHA512",
+                "x-amz-checksum-sha512": "t/eDuu2Cl/DbkXRiGE/08I5pwtXl95qUJgD5cl9Yzh8pwYE5v4CwbA//K900c4RS7PQMSIwip+PYDN9vnBwNRw==",
+            },
+        ),
     ]
     if HAS_CRT:
         cases.extend(
@@ -215,6 +256,30 @@ def _request_checksum_calculation_cases():
                     {
                         "x-amz-request-algorithm": "CRC64NVME",
                         "x-amz-checksum-crc64nvme": "OOJZ0D8xKts=",
+                    },
+                ),
+                (
+                    "XXHASH64",
+                    request_payload,
+                    {
+                        "x-amz-request-algorithm": "XXHASH64",
+                        "x-amz-checksum-xxhash64": "xQCwyRKzdtg=",
+                    },
+                ),
+                (
+                    "XXHASH3",
+                    request_payload,
+                    {
+                        "x-amz-request-algorithm": "XXHASH3",
+                        "x-amz-checksum-xxhash3": "tqy52Eo4/3Q=",
+                    },
+                ),
+                (
+                    "XXHASH128",
+                    request_payload,
+                    {
+                        "x-amz-request-algorithm": "XXHASH128",
+                        "x-amz-checksum-xxhash128": "c1H4mBL5c4K5HQWzHgTdfw==",
                     },
                 ),
             ]
@@ -292,6 +357,18 @@ def _streaming_request_checksum_calculation_cases():
                 "x-amz-checksum-sha256": "ZOyIygCyaOW6GjVnihtTFtIS9PNmskdyMlNKiuyjfzw="
             },
         ),
+        (
+            "SHA512",
+            request_payload,
+            {
+                "x-amz-request-algorithm": "SHA512",
+                "content-encoding": "aws-chunked",
+                "x-amz-trailer": "x-amz-checksum-sha512",
+            },
+            {
+                "x-amz-checksum-sha512": "t/eDuu2Cl/DbkXRiGE/08I5pwtXl95qUJgD5cl9Yzh8pwYE5v4CwbA//K900c4RS7PQMSIwip+PYDN9vnBwNRw=="
+            },
+        ),
     ]
     if HAS_CRT:
         cases.extend(
@@ -315,6 +392,36 @@ def _streaming_request_checksum_calculation_cases():
                         "x-amz-trailer": "x-amz-checksum-crc64nvme",
                     },
                     {"x-amz-checksum-crc64nvme": "OOJZ0D8xKts="},
+                ),
+                (
+                    "XXHASH64",
+                    request_payload,
+                    {
+                        "x-amz-request-algorithm": "XXHASH64",
+                        "content-encoding": "aws-chunked",
+                        "x-amz-trailer": "x-amz-checksum-xxhash64",
+                    },
+                    {"x-amz-checksum-xxhash64": "xQCwyRKzdtg="},
+                ),
+                (
+                    "XXHASH3",
+                    request_payload,
+                    {
+                        "x-amz-request-algorithm": "XXHASH3",
+                        "content-encoding": "aws-chunked",
+                        "x-amz-trailer": "x-amz-checksum-xxhash3",
+                    },
+                    {"x-amz-checksum-xxhash3": "tqy52Eo4/3Q="},
+                ),
+                (
+                    "XXHASH128",
+                    request_payload,
+                    {
+                        "x-amz-request-algorithm": "XXHASH128",
+                        "content-encoding": "aws-chunked",
+                        "x-amz-trailer": "x-amz-checksum-xxhash128",
+                    },
+                    {"x-amz-checksum-xxhash128": "c1H4mBL5c4K5HQWzHgTdfw=="},
                 ),
             ]
         )
@@ -371,6 +478,13 @@ def _successful_response_checksum_validation_cases():
                 "x-amz-checksum-sha256": "ZOyIygCyaOW6GjVnihtTFtIS9PNmskdyMlNKiuyjfzw="
             },
         ),
+        (
+            "SHA512",
+            response_payload,
+            {
+                "x-amz-checksum-sha512": "t/eDuu2Cl/DbkXRiGE/08I5pwtXl95qUJgD5cl9Yzh8pwYE5v4CwbA//K900c4RS7PQMSIwip+PYDN9vnBwNRw=="
+            },
+        ),
     ]
     if HAS_CRT:
         cases.extend(
@@ -384,6 +498,21 @@ def _successful_response_checksum_validation_cases():
                     "CRC64NVME",
                     response_payload,
                     {"x-amz-checksum-crc64nvme": "OOJZ0D8xKts="},
+                ),
+                (
+                    "XXHASH64",
+                    response_payload,
+                    {"x-amz-checksum-xxhash64": "xQCwyRKzdtg="},
+                ),
+                (
+                    "XXHASH3",
+                    response_payload,
+                    {"x-amz-checksum-xxhash3": "tqy52Eo4/3Q="},
+                ),
+                (
+                    "XXHASH128",
+                    response_payload,
+                    {"x-amz-checksum-xxhash128": "c1H4mBL5c4K5HQWzHgTdfw=="},
                 ),
             ]
         )
@@ -464,6 +593,12 @@ def _unsuccessful_response_checksum_validation_cases():
             {"x-amz-checksum-sha256": "bm90LWEtY2hlY2tzdW0="},
             "ZOyIygCyaOW6GjVnihtTFtIS9PNmskdyMlNKiuyjfzw=",
         ),
+        (
+            "SHA512",
+            response_payload,
+            {"x-amz-checksum-sha512": "bm90LWEtY2hlY2tzdW0="},
+            "t/eDuu2Cl/DbkXRiGE/08I5pwtXl95qUJgD5cl9Yzh8pwYE5v4CwbA//K900c4RS7PQMSIwip+PYDN9vnBwNRw==",
+        ),
     ]
     if HAS_CRT:
         cases.extend(
@@ -479,6 +614,24 @@ def _unsuccessful_response_checksum_validation_cases():
                     response_payload,
                     {"x-amz-checksum-crc64nvme": "bm90LWEtY2hlY2tzdW0="},
                     "OOJZ0D8xKts=",
+                ),
+                (
+                    "XXHASH64",
+                    response_payload,
+                    {"x-amz-checksum-xxhash64": "bm90LWEtY2hlY2tzdW0="},
+                    "xQCwyRKzdtg=",
+                ),
+                (
+                    "XXHASH3",
+                    response_payload,
+                    {"x-amz-checksum-xxhash3": "bm90LWEtY2hlY2tzdW0="},
+                    "tqy52Eo4/3Q=",
+                ),
+                (
+                    "XXHASH128",
+                    response_payload,
+                    {"x-amz-checksum-xxhash128": "bm90LWEtY2hlY2tzdW0="},
+                    "c1H4mBL5c4K5HQWzHgTdfw==",
                 ),
             ]
         )
@@ -549,3 +702,159 @@ def test_unsuccessful_streaming_response_checksum_validation(
             expected_checksum,
         )
         assert str(expected_error.value) == error_msg
+
+
+def _checksum_user_agent_feature_id_cases():
+    request_payload = "Hello world"
+    cases = [
+        (None, None, None, request_payload, ["U", "b", "Z"]),
+        (
+            "CRC32",
+            "when_required",
+            "when_required",
+            request_payload,
+            ["U", "a", "c"],
+        ),
+        (
+            "SHA1",
+            "when_supported",
+            "when_supported",
+            request_payload,
+            ["X", "Z", "b"],
+        ),
+        (
+            "SHA256",
+            "when_supported",
+            "when_required",
+            request_payload,
+            ["Y", "Z", "c"],
+        ),
+        (
+            "SHA1",
+            "when_required",
+            "when_supported",
+            request_payload,
+            ["X", "a", "b"],
+        ),
+        (
+            "SHA512",
+            None,
+            None,
+            request_payload,
+            ["AF", "Z", "b"],
+        ),
+    ]
+    if HAS_CRT:
+        cases.extend(
+            [("CRC32C", None, None, request_payload, ["V", "Z", 'b'])]
+        )
+        cases.extend(
+            [
+                (
+                    "CRC64NVME",
+                    None,
+                    "when_required",
+                    request_payload,
+                    ["W", "Z", "c"],
+                )
+            ]
+        )
+        cases.extend(
+            [
+                (
+                    "XXHASH3",
+                    None,
+                    None,
+                    request_payload,
+                    ["AG", "Z", "b"],
+                )
+            ]
+        )
+        cases.extend(
+            [
+                (
+                    "XXHASH64",
+                    None,
+                    None,
+                    request_payload,
+                    ["AH", "Z", "b"],
+                )
+            ]
+        )
+        cases.extend(
+            [
+                (
+                    "XXHASH128",
+                    None,
+                    None,
+                    request_payload,
+                    ["AI", "Z", "b"],
+                )
+            ]
+        )
+    return cases
+
+
+@pytest.mark.parametrize(
+    "checksum_algorithm, checksum_calculation, checksum_validation, request_payload, expected_feature_ids",
+    _checksum_user_agent_feature_id_cases(),
+)
+def test_user_agent_has_checksum_request_feature_id(
+    patched_session,
+    monkeypatch,
+    checksum_algorithm,
+    checksum_calculation,
+    checksum_validation,
+    request_payload,
+    expected_feature_ids,
+):
+    client = setup_test_client(
+        patched_session,
+        monkeypatch,
+        config=Config(
+            request_checksum_calculation=checksum_calculation,
+            response_checksum_validation=checksum_validation,
+        ),
+    )
+
+    with ClientHTTPStubber(client, strict=True) as http_stubber:
+        http_stubber.add_response(
+            status=200,
+            body=b"<response/>",
+        )
+        operation_kwargs = {"body": request_payload}
+        if checksum_algorithm:
+            operation_kwargs["checksumAlgorithm"] = checksum_algorithm
+        client.http_checksum_streaming_operation(**operation_kwargs)
+    ua_string = get_captured_ua_strings(http_stubber)[0]
+    feature_list = parse_registered_feature_ids(ua_string)
+    for feature_id in expected_feature_ids:
+        assert feature_id in feature_list
+
+
+def test_user_agent_has_md5_feature_id(
+    patched_session,
+    monkeypatch,
+):
+    """Test that ChecksumMD5 parameter usage registers the AE feature ID in user agent.
+    This test is not part of test_user_agent_has_checksum_request_feature_id since automatic
+    MD5 calculation is not supported"""
+
+    client = setup_test_client(
+        patched_session,
+        monkeypatch,
+    )
+
+    with ClientHTTPStubber(client, strict=True) as http_stubber:
+        http_stubber.add_response(
+            status=200,
+            body=b"<response/>",
+        )
+        client.http_checksum_operation(
+            body="test", ChecksumMD5="rL0Y20zC+Fzt72VPzMSk2A=="
+        )
+
+    ua_string = get_captured_ua_strings(http_stubber)[0]
+    feature_list = parse_registered_feature_ids(ua_string)
+
+    assert "AE" in feature_list

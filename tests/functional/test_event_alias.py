@@ -134,10 +134,6 @@ SERVICES = {
         "endpoint_prefix": "elasticbeanstalk",
         "service_id": "elastic-beanstalk",
     },
-    "elastictranscoder": {
-        "endpoint_prefix": "elastictranscoder",
-        "service_id": "elastic-transcoder",
-    },
     "elb": {
         "endpoint_prefix": "elasticloadbalancing",
         "service_id": "elastic-load-balancing",
@@ -171,10 +167,6 @@ SERVICES = {
     "iot-jobs-data": {
         "endpoint_prefix": "data.jobs.iot",
         "service_id": "iot-jobs-data-plane",
-    },
-    "iotanalytics": {
-        "endpoint_prefix": "iotanalytics",
-        "service_id": "iotanalytics",
     },
     "kinesis": {"endpoint_prefix": "kinesis", "service_id": "kinesis"},
     "kinesis-video-archived-media": {
@@ -242,11 +234,6 @@ SERVICES = {
     "mq": {"endpoint_prefix": "mq", "service_id": "mq"},
     "mturk": {"endpoint_prefix": "mturk-requester", "service_id": "mturk"},
     "neptune": {"service_id": "neptune"},
-    "opsworks": {"endpoint_prefix": "opsworks", "service_id": "opsworks"},
-    "opsworkscm": {
-        "endpoint_prefix": "opsworks-cm",
-        "service_id": "opsworkscm",
-    },
     "organizations": {
         "endpoint_prefix": "organizations",
         "service_id": "organizations",
@@ -302,7 +289,6 @@ SERVICES = {
     },
     "ses": {"endpoint_prefix": "email", "service_id": "ses"},
     "shield": {"endpoint_prefix": "shield", "service_id": "shield"},
-    "sms": {"endpoint_prefix": "sms", "service_id": "sms"},
     "snowball": {"endpoint_prefix": "snowball", "service_id": "snowball"},
     "sns": {"endpoint_prefix": "sns", "service_id": "sns"},
     "sqs": {"endpoint_prefix": "sqs", "service_id": "sqs"},

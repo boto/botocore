@@ -10,8 +10,13 @@
 # distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF
 # ANY KIND, either express or implied. See the License for the specific
 # language governing permissions and limitations under the License.
+import ctypes
+import io
 import unittest
+from array import array
 from io import BytesIO
+
+import pytest
 
 from botocore.awsrequest import AWSResponse
 from botocore.compat import HAS_CRT
@@ -27,8 +32,12 @@ from botocore.httpchecksum import (
     CrtCrc32cChecksum,
     CrtCrc32Checksum,
     CrtCrc64NvmeChecksum,
+    CrtXxhash3Checksum,
+    CrtXxhash64Checksum,
+    CrtXxhash128Checksum,
     Sha1Checksum,
     Sha256Checksum,
+    Sha512Checksum,
     StreamingChecksumBody,
     apply_request_checksum,
     handle_checksum_body,
@@ -256,40 +265,6 @@ class TestHttpChecksumHandlers(unittest.TestCase):
                 request, operation_model, params, supported_algorithms=[]
             )
 
-    @unittest.skipIf(HAS_CRT, "Error only expected when CRT is not available")
-    def test_request_checksum_algorithm_model_no_crt_crc32c_unsupported(self):
-        request = self._build_request(b"")
-        operation_model = self._make_operation_model(
-            http_checksum={"requestAlgorithmMember": "Algorithm"},
-        )
-        params = {"Algorithm": "crc32c"}
-        with self.assertRaises(MissingDependencyException) as context:
-            resolve_request_checksum_algorithm(
-                request, operation_model, params
-            )
-            self.assertIn(
-                "Using CRC32C requires an additional dependency",
-                str(context.exception),
-            )
-
-    @unittest.skipIf(HAS_CRT, "Error only expected when CRT is not available")
-    def test_request_checksum_algorithm_model_no_crt_crc64nvme_unsupported(
-        self,
-    ):
-        request = self._build_request(b"")
-        operation_model = self._make_operation_model(
-            http_checksum={"requestAlgorithmMember": "Algorithm"},
-        )
-        params = {"Algorithm": "crc64nvme"}
-        with self.assertRaises(MissingDependencyException) as context:
-            resolve_request_checksum_algorithm(
-                request, operation_model, params
-            )
-            self.assertIn(
-                "Using CRC64NVME requires an additional dependency",
-                str(context.exception),
-            )
-
     def test_request_checksum_algorithm_model_legacy_crc32(self):
         request = self._build_request(b"")
         operation_model = self._make_operation_model(required=True)
@@ -405,6 +380,35 @@ class TestHttpChecksumHandlers(unittest.TestCase):
         self.assertNotIn("x-amz-checksum-crc32", request["headers"])
         self.assertIsInstance(request["body"], AwsChunkedWrapper)
 
+    def test_apply_request_checksum_flex_trailer_non_seekable_with_length(
+        self,
+    ):
+        class NonSeekableStream(io.RawIOBase):
+            def __init__(self, body):
+                self._body = BytesIO(body)
+
+            def read(self, size=-1):
+                return self._body.read(size)
+
+            def readable(self):
+                return True
+
+        request = self._build_request(NonSeekableStream(b"hello world"))
+        request["headers"]["Content-Length"] = "11"
+        request["context"]["checksum"] = {
+            "request_algorithm": {
+                "in": "trailer",
+                "algorithm": "crc32",
+                "name": "x-amz-checksum-crc32",
+            }
+        }
+        apply_request_checksum(request)
+        self.assertNotIn("Content-Length", request["headers"])
+        self.assertEqual(
+            request["headers"]["X-Amz-Decoded-Content-Length"], "11"
+        )
+        self.assertIsInstance(request["body"], AwsChunkedWrapper)
+
     def test_apply_request_checksum_flex_header_trailer_explicit_digest(self):
         request = self._build_request(b"")
         request["context"]["checksum"] = {
@@ -476,7 +480,16 @@ class TestHttpChecksumHandlers(unittest.TestCase):
         request = self._build_request(b"")
         operation_model = self._make_operation_model(
             http_checksum={
-                "responseAlgorithms": ["crc32", "sha1", "sha256"],
+                "responseAlgorithms": [
+                    "crc32",
+                    "sha1",
+                    "sha256",
+                    "sha512",
+                    "md5",
+                    "xxhash64",
+                    "xxhash3",
+                    "xxhash128",
+                ],
                 "requestValidationModeMember": "ChecksumMode",
             }
         )
@@ -656,13 +669,50 @@ class TestHttpChecksumHandlers(unittest.TestCase):
         self.assertEqual(body.read(), b"hello world")
 
 
+@unittest.skipIf(HAS_CRT, "Error only expected when CRT is not available")
+@pytest.mark.parametrize(
+    "algorithm,expected_error_text",
+    [
+        ("crc32c", "Using CRC32C requires an additional dependency"),
+        ("crc64nvme", "Using CRC64NVME requires an additional dependency"),
+        ("xxhash64", "Using XXHASH64 requires an additional dependency"),
+        ("xxhash3", "Using XXHASH3 requires an additional dependency"),
+        ("xxhash128", "Using XXHASH128 requires an additional dependency"),
+    ],
+)
+def test_request_checksum_algorithm_no_crt_unsupported(
+    algorithm, expected_error_text
+):
+    operation = mock.Mock(spec=OperationModel)
+    operation.http_checksum = {"requestAlgorithmMember": "Algorithm"}
+    operation.http_checksum_required = False
+    operation.has_streaming_input = False
+    shape = mock.Mock(spec=StringShape)
+    shape.serialization = {"name": "x-amz-request-algorithm"}
+    operation.input_shape = mock.Mock(spec=StructureShape)
+    operation.input_shape.members = {"Algorithm": shape}
+    request = {
+        "headers": {},
+        "body": b"",
+        "context": {
+            "client_config": Config(
+                request_checksum_calculation="when_supported",
+            )
+        },
+        "url": "https://example.com",
+    }
+    params = {"Algorithm": algorithm}
+    with pytest.raises(MissingDependencyException, match=expected_error_text):
+        resolve_request_checksum_algorithm(request, operation, params)
+
+
 class TestAwsChunkedWrapper(unittest.TestCase):
     def test_single_chunk_body(self):
         # Test a small body that fits in a single chunk
         bytes = BytesIO(b"abcdefghijklmnopqrstuvwxyz")
         wrapper = AwsChunkedWrapper(bytes)
         body = wrapper.read()
-        expected = b"1a\r\n" b"abcdefghijklmnopqrstuvwxyz\r\n" b"0\r\n\r\n"
+        expected = b"1a\r\nabcdefghijklmnopqrstuvwxyz\r\n0\r\n\r\n"
         self.assertEqual(body, expected)
 
     def test_multi_chunk_body(self):
@@ -678,7 +728,7 @@ class TestAwsChunkedWrapper(unittest.TestCase):
             b"6\r\n"
             b"uvwxyz\r\n"
             b"0\r\n\r\n"
-        )
+        )  # fmt: skip
         self.assertEqual(body, expected)
 
     def test_read_returns_less_data(self):
@@ -702,7 +752,7 @@ class TestAwsChunkedWrapper(unittest.TestCase):
             b"8\r\n"
             b"stuvwxyz\r\n"
             b"0\r\n\r\n"
-        )
+        )  # fmt: skip
         self.assertEqual(body, expected)
 
     def test_single_chunk_body_with_checksum(self):
@@ -712,9 +762,7 @@ class TestAwsChunkedWrapper(unittest.TestCase):
             checksum_name="checksum",
         )
         body = wrapper.read()
-        expected = (
-            b"b\r\n" b"hello world\r\n" b"0\r\n" b"checksum:DUoRhQ==\r\n\r\n"
-        )
+        expected = b"b\r\nhello world\r\n0\r\nchecksum:DUoRhQ==\r\n\r\n"
         self.assertEqual(body, expected)
 
     def test_multi_chunk_body_with_checksum(self):
@@ -734,7 +782,7 @@ class TestAwsChunkedWrapper(unittest.TestCase):
             b"d\r\n"
             b"0\r\n"
             b"checksum:DUoRhQ==\r\n\r\n"
-        )
+        )  # fmt: skip
         self.assertEqual(body, expected)
 
     def test_multi_chunk_body_with_checksum_iter(self):
@@ -776,56 +824,52 @@ class TestAwsChunkedWrapper(unittest.TestCase):
             wrapper.seek(1, whence=2)
 
 
-class TestChecksumImplementations(unittest.TestCase):
-    def assert_base64_checksum(self, checksum_cls, expected_digest):
-        checksum = checksum_cls()
-        checksum.update(b"hello world")
-        actual_digest = checksum.b64digest()
-        self.assertEqual(actual_digest, expected_digest)
-
-    def test_crc32(self):
-        self.assert_base64_checksum(Crc32Checksum, "DUoRhQ==")
-
-    def test_sha1(self):
-        self.assert_base64_checksum(
-            Sha1Checksum,
-            "Kq5sNclPz7QV2+lfQIuc6R7oRu0=",
-        )
-
-    def test_sha256(self):
-        self.assert_base64_checksum(
-            Sha256Checksum,
-            "uU0nuZNNPgilLlLX2n2r+sSE7+N6U4DukIj3rOLvzek=",
-        )
-
-    @requires_crt()
-    def test_crt_crc32(self):
-        self.assert_base64_checksum(CrtCrc32Checksum, "DUoRhQ==")
-
-    @requires_crt()
-    def test_crt_crc32c(self):
-        self.assert_base64_checksum(CrtCrc32cChecksum, "yZRlqg==")
-
-    @requires_crt()
-    def test_crt_crc64nvme(self):
-        self.assert_base64_checksum(CrtCrc64NvmeChecksum, "jSnVw/bqjr4=")
+_CHECKSUM_DIGEST_CASES = [
+    (Crc32Checksum, "DUoRhQ=="),
+    (Sha1Checksum, "Kq5sNclPz7QV2+lfQIuc6R7oRu0="),
+    (Sha256Checksum, "uU0nuZNNPgilLlLX2n2r+sSE7+N6U4DukIj3rOLvzek="),
+    (
+        Sha512Checksum,
+        "MJ7MSJwS1utMxA9QyQLytNDtd+5RGnx6m808qG1M2G+YndNbxf9JlnDaNCVbRbDP2DDoH2Bdz33FVC6TrpzXbw==",
+    ),
+]
+if HAS_CRT:
+    _CHECKSUM_DIGEST_CASES.extend(
+        [
+            (CrtCrc32Checksum, "DUoRhQ=="),
+            (CrtCrc32cChecksum, "yZRlqg=="),
+            (CrtCrc64NvmeChecksum, "jSnVw/bqjr4="),
+            (CrtXxhash64Checksum, "RatnNLIeaWg="),
+            (CrtXxhash3Checksum, "1Eex6kDmmIs="),
+            (CrtXxhash128Checksum, "340J6T+HSQCpm4d1zBW2xw=="),
+        ]
+    )
 
 
-class TestCrtChecksumOverrides(unittest.TestCase):
-    @requires_crt()
-    def test_crt_crc32_available(self):
-        actual_cls = get_checksum_cls("crc32")
-        self.assertEqual(actual_cls, CrtCrc32Checksum)
+@pytest.mark.parametrize(
+    "checksum_cls,expected_digest", _CHECKSUM_DIGEST_CASES
+)
+def test_checksum_digest(checksum_cls, expected_digest):
+    checksum = checksum_cls()
+    checksum.update(b"hello world")
+    assert checksum.b64digest() == expected_digest
 
-    @requires_crt()
-    def test_crt_crc32c_available(self):
-        actual_cls = get_checksum_cls("crc32c")
-        self.assertEqual(actual_cls, CrtCrc32cChecksum)
 
-    @requires_crt()
-    def test_crt_crc64nvme_available(self):
-        actual_cls = get_checksum_cls("crc64nvme")
-        self.assertEqual(actual_cls, CrtCrc64NvmeChecksum)
+@requires_crt()
+@pytest.mark.parametrize(
+    "algorithm,expected_class",
+    [
+        ("crc32", CrtCrc32Checksum),
+        ("crc32c", CrtCrc32cChecksum),
+        ("crc64nvme", CrtCrc64NvmeChecksum),
+        ("xxhash64", CrtXxhash64Checksum),
+        ("xxhash3", CrtXxhash3Checksum),
+        ("xxhash128", CrtXxhash128Checksum),
+    ],
+)
+def test_crt_checksum_available(algorithm, expected_class):
+    actual_cls = get_checksum_cls(algorithm)
+    assert actual_cls == expected_class
 
 
 class TestStreamingChecksumBody(unittest.TestCase):
@@ -867,6 +911,22 @@ class TestStreamingChecksumBody(unittest.TestCase):
         with self.assertRaises(FlexibleChecksumError):
             self.wrapper.read(1)
 
+    def test_exposes_checksum(self):
+        self.wrapper.read()
+        self.assertEqual(self.wrapper.checksum.b64digest(), "DUoRhQ==")
+
+    def test_read_without_expected_checksum(self):
+        self._make_wrapper(None)
+        self.assertEqual(self.wrapper.read(), self.raw_bytes)
+        self.assertEqual(self.wrapper.checksum.b64digest(), "DUoRhQ==")
+
+    def test_readinto_without_expected_checksum(self):
+        self._make_wrapper(None)
+        chunk = bytearray(11)
+        self.assertEqual(11, self.wrapper.readinto(chunk))
+        self.wrapper.readinto(chunk)
+        self.assertEqual(self.wrapper.checksum.b64digest(), "DUoRhQ==")
+
     def test_handles_variable_padding(self):
         # This digest is equivalent but with more padding
         self._make_wrapper("DUoRhQ=====")
@@ -878,3 +938,66 @@ class TestStreamingChecksumBody(unittest.TestCase):
         with self.assertRaises(FlexibleChecksumError):
             for chunk in self.wrapper:
                 pass
+
+    def test_readinto_good(self):
+        chunk = bytearray(6)
+        self.assertEqual(6, self.wrapper.readinto(chunk))
+        self.assertEqual(chunk, bytearray(b"hello "))
+        self.assertEqual(5, self.wrapper.readinto(chunk))
+        # Note the trailing space here comes from the fact we've only got 5
+        # bytes left to read from the stream into a 6 byte buffer, so it leaves
+        # the last byte untouched, which is the space character from the
+        # previous read.
+        self.assertEqual(chunk, bytearray(b"world "))
+        # Whole body has been read, next read signals the end of the stream and
+        # validates the checksum of the body contents read
+        self.wrapper.readinto(chunk)
+
+    def test_readinto_bad(self):
+        self._make_wrapper("duorhq==")
+        chunk = bytearray(6)
+        self.assertEqual(6, self.wrapper.readinto(chunk))
+        self.assertEqual(chunk, bytearray(b"hello "))
+        self.assertEqual(5, self.wrapper.readinto(chunk))
+        self.assertEqual(chunk, bytearray(b"world "))
+        # Whole body has been read, next read signals the end of the stream and
+        # validates the checksum of the body contents read
+        with self.assertRaises(FlexibleChecksumError):
+            self.wrapper.readinto(chunk)
+
+    def test_readinto_typed_array_partial_read(self):
+        self.fake_body = BytesIO(b"abc")
+        self._make_wrapper("NSRBwg==")
+        buffer = array("I", [0, 0])
+        self.assertEqual(3, self.wrapper.readinto(buffer))
+        # Reaching EOF validates the checksum of exactly the 3 bytes read
+        self.assertEqual(0, self.wrapper.readinto(buffer))
+
+    def test_readinto_typed_array_partial_read_bad(self):
+        self.fake_body = BytesIO(b"abc")
+        self._make_wrapper("duorhq==")
+        buffer = array("I", [0, 0])
+        self.assertEqual(3, self.wrapper.readinto(buffer))
+        with self.assertRaises(FlexibleChecksumError):
+            self.wrapper.readinto(buffer)
+
+    def test_readinto_zero_dim_memoryview(self):
+        self.fake_body = BytesIO(b"abc")
+        self._make_wrapper("NSRBwg==")
+        buffer = memoryview(ctypes.c_uint32())
+        self.assertEqual(3, self.wrapper.readinto(buffer))
+        self.assertEqual(0, self.wrapper.readinto(buffer))
+
+    def test_readinto_zero_byte_multidimensional_buffer(self):
+        buffer = memoryview((ctypes.c_uint8 * 0 * 2)())
+        self.assertEqual(0, self.wrapper.readinto(buffer))
+        self.assertEqual(self.wrapper.checksum.b64digest(), "AAAAAA==")
+
+    def test_readinto_zero_bytes(self):
+        # Test that readinto returns 0 when 0 bytes are requested
+        chunk = bytearray(0)
+        self.assertEqual(0, self.wrapper.readinto(chunk))
+        self.assertEqual(chunk, bytearray(b""))
+        # Whole body has been read, next read signals the end of the stream and
+        # validates the checksum of the body contents read
+        self.wrapper.readinto(chunk)

@@ -138,6 +138,7 @@ class TestSigner(BaseSignerTest):
             region_name='region_name',
             signature_version='v4',
             context=mock.ANY,
+            operation_name='operation_name',
         )
 
     def test_choose_signer_override(self):
@@ -201,6 +202,7 @@ class TestSigner(BaseSignerTest):
             region_name='region_name',
             signature_version='v4-query',
             context=mock.ANY,
+            operation_name='operation_name',
         )
 
     def test_choose_signer_passes_context(self):
@@ -211,13 +213,16 @@ class TestSigner(BaseSignerTest):
         ):
             self.signer.sign('operation_name', self.request)
 
-        self.emitter.emit_until_response.assert_called_with(
-            'choose-signer.service_name.operation_name',
-            signing_name='signing_name',
-            region_name='region_name',
-            signature_version='v4',
-            context={'foo': 'bar'},
+        call = self.emitter.emit_until_response.call_args
+        self.assertEqual(
+            call.args[0], 'choose-signer.service_name.operation_name'
         )
+        self.assertEqual(call.kwargs['signing_name'], 'signing_name')
+        self.assertEqual(call.kwargs['region_name'], 'region_name')
+        self.assertEqual(call.kwargs['signature_version'], 'v4')
+        self.assertIs(call.kwargs['context'], self.request.context)
+        self.assertEqual(call.kwargs['context']['foo'], 'bar')
+        self.assertEqual(call.kwargs['operation_name'], 'operation_name')
 
     def test_generate_url_choose_signer_override(self):
         request_dict = {
@@ -594,6 +599,87 @@ class TestSigner(BaseSignerTest):
                     'operation_name', self.request, signing_type='presign-post'
                 )
 
+    def test_sign_records_signing_access_key(self):
+        auth = mock.Mock()
+        auth.credentials = self.fixed_credentials
+        auth_cls = mock.Mock(return_value=auth)
+
+        with mock.patch.dict(botocore.auth.AUTH_TYPE_MAPS, {'v4': auth_cls}):
+            self.signer.sign('operation_name', self.request)
+
+        self.assertEqual(self.request.context['signing_access_key'], 'key')
+
+    def test_sign_does_not_record_signing_access_key_without_credentials(
+        self,
+    ):
+        auth = mock.Mock(spec=["add_auth"])
+        auth_cls = mock.Mock(
+            REQUIRES_REGION=False,
+            REQUIRES_TOKEN=False,
+            return_value=auth,
+        )
+        self.emitter.emit_until_response.return_value = (None, 'custom')
+
+        with mock.patch.dict(
+            botocore.auth.AUTH_TYPE_MAPS, {'custom': auth_cls}
+        ):
+            self.signer.sign('operation_name', self.request)
+
+        self.assertNotIn('signing_access_key', self.request.context)
+
+    def test_sign_does_not_record_signing_access_key_for_request_credentials(
+        self,
+    ):
+        auth = mock.Mock()
+        auth.credentials = ReadOnlyCredentials(
+            'request-key', 'request-secret', None
+        )
+        auth_cls = mock.Mock(return_value=auth)
+        self.request.context = {
+            'signing': {
+                'request_credentials': Credentials(
+                    'request-key', 'request-secret', None
+                )
+            }
+        }
+
+        with mock.patch.dict(botocore.auth.AUTH_TYPE_MAPS, {'v4': auth_cls}):
+            self.signer.sign('operation_name', self.request)
+
+        self.assertNotIn('signing_access_key', self.request.context)
+
+    def test_sign_does_not_record_signing_access_key_for_identity_cache(
+        self,
+    ):
+        auth = mock.Mock(spec=["add_auth", "credentials"])
+        auth.credentials = ReadOnlyCredentials(
+            'cache-key', 'cache-secret', None
+        )
+        auth_cls = mock.Mock(
+            REQUIRES_REGION=False,
+            REQUIRES_TOKEN=False,
+            REQUIRES_IDENTITY_CACHE=True,
+            return_value=auth,
+        )
+        cache = mock.Mock()
+        cache.get_credentials.return_value = Credentials(
+            'cache-key', 'cache-secret', None
+        )
+        self.request.context = {
+            'signing': {
+                'identity_cache': cache,
+                'cache_key': 'bucket-name',
+            }
+        }
+        self.emitter.emit_until_response.return_value = (None, 'custom')
+
+        with mock.patch.dict(
+            botocore.auth.AUTH_TYPE_MAPS, {'custom': auth_cls}
+        ):
+            self.signer.sign('operation_name', self.request)
+
+        self.assertNotIn('signing_access_key', self.request.context)
+
 
 class TestCloudfrontSigner(BaseSignerTest):
     def setUp(self):
@@ -692,11 +778,11 @@ class TestS3PostPresigner(BaseSignerTest):
         self.auth.return_value.add_auth = self.add_auth
         self.fixed_credentials = self.credentials.get_frozen_credentials()
 
-        self.datetime_patch = mock.patch('botocore.signers.datetime')
+        self.datetime_patch = mock.patch('botocore.compat.datetime')
         self.datetime_mock = self.datetime_patch.start()
         self.fixed_date = datetime.datetime(2014, 3, 10, 17, 2, 55, 0)
         self.fixed_delta = datetime.timedelta(seconds=3600)
-        self.datetime_mock.datetime.utcnow.return_value = self.fixed_date
+        self.datetime_mock.datetime.now.return_value = self.fixed_date
         self.datetime_mock.timedelta.return_value = self.fixed_delta
 
     def tearDown(self):
@@ -737,6 +823,7 @@ class TestS3PostPresigner(BaseSignerTest):
             region_name='region_name',
             signature_version='s3v4-presign-post',
             context=mock.ANY,
+            operation_name='PutObject',
         )
 
     def test_generate_presigned_post_choose_signer_override(self):
@@ -1110,6 +1197,7 @@ class TestGeneratePresignedPost(unittest.TestCase):
         )
 
         self.assertEqual(fields, {'acl': 'public-read'})
+        self.assertEqual(conditions, [{'acl': 'public-read'}])
 
         _, post_kwargs = self.presign_post_mock.call_args
         request_dict = post_kwargs['request_dict']
@@ -1151,7 +1239,7 @@ class TestGenerateDBAuthToken(BaseSignerTest):
         clock = datetime.datetime(2016, 11, 7, 17, 39, 33, tzinfo=tzutc())
 
         with mock.patch('datetime.datetime') as dt:
-            dt.utcnow.return_value = clock
+            dt.now.return_value = clock
             result = generate_db_auth_token(
                 self.client, hostname, port, username
             )

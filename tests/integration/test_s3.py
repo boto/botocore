@@ -86,6 +86,21 @@ def setup_module():
         LOG.debug("create_bucket() raised an exception: %s", e, exc_info=True)
     waiter.wait(Bucket=_SHARED_BUCKET)
     s3.delete_public_access_block(Bucket=_SHARED_BUCKET)
+    s3.put_bucket_encryption(
+        Bucket=_SHARED_BUCKET,
+        ServerSideEncryptionConfiguration={
+            'Rules': [
+                {
+                    'ApplyServerSideEncryptionByDefault': {
+                        'SSEAlgorithm': 'AES256',
+                    },
+                    'BlockedEncryptionTypes': {
+                        'EncryptionType': ['NONE'],
+                    },
+                }
+            ],
+        },
+    )
 
 
 def clear_out_bucket(bucket, region, delete_bucket=False):
@@ -103,7 +118,7 @@ def clear_out_bucket(bucket, region, delete_bucket=False):
         for _ in range(5):
             try:
                 s3.delete_bucket(Bucket=bucket)
-                break
+                return
             except s3.exceptions.NoSuchBucket:
                 exists_waiter.wait(Bucket=bucket)
             except Exception as e:
@@ -115,9 +130,15 @@ def clear_out_bucket(bucket, region, delete_bucket=False):
                     "delete_bucket() raised an exception: %s", e, exc_info=True
                 )
                 not_exists_waiter = s3.get_waiter('bucket_not_exists')
-                not_exists_waiter.wait(Bucket=bucket)
-            except WaiterError:
-                continue
+                try:
+                    not_exists_waiter.wait(Bucket=bucket)
+                    return
+                except WaiterError:
+                    continue
+        # If all attempts to delete the bucket fail, we still need to raise an error
+        raise RuntimeError(
+            f"Bucket {bucket} still exists after attempted deletion."
+        )
 
 
 def teardown_module():
@@ -713,8 +734,7 @@ class TestS3PresignUsStandard(BaseS3PresignTest):
             presigned_url.startswith(
                 f'https://{self.bucket_name}.s3.amazonaws.com/{self.key}'
             ),
-            "Host was suppose to use DNS style, instead "
-            f"got: {presigned_url}",
+            f"Host was suppose to use DNS style, instead got: {presigned_url}",
         )
         # Try to retrieve the object using the presigned url.
         self.assertEqual(http_get(presigned_url).data, b'foo')
@@ -782,7 +802,7 @@ class TestS3PresignUsStandard(BaseS3PresignTest):
             post_args['url'].startswith(
                 f'https://{self.bucket_name}.s3.amazonaws.com'
             ),
-            "Host was suppose to use DNS style, instead " "got: {}".format(
+            "Host was suppose to use DNS style, instead got: {}".format(
                 post_args['url']
             ),
         )
@@ -850,8 +870,7 @@ class TestS3PresignNonUsStandard(BaseS3PresignTest):
             presigned_url.startswith(
                 f'https://{self.bucket_name}.s3.amazonaws.com/{self.key}'
             ),
-            "Host was suppose to use DNS style, instead "
-            f"got: {presigned_url}",
+            f"Host was suppose to use DNS style, instead got: {presigned_url}",
         )
         # Try to retrieve the object using the presigned url.
         self.assertEqual(http_get(presigned_url).data, b'foo')
@@ -911,7 +930,7 @@ class TestS3PresignNonUsStandard(BaseS3PresignTest):
             post_args['url'].startswith(
                 f'https://{self.bucket_name}.s3.amazonaws.com'
             ),
-            "Host was suppose to use DNS style, instead " "got: {}".format(
+            "Host was suppose to use DNS style, instead got: {}".format(
                 post_args['url']
             ),
         )
@@ -948,7 +967,7 @@ class TestS3PresignNonUsStandard(BaseS3PresignTest):
             post_args['url'].startswith(
                 f'https://{self.bucket_name}.s3.amazonaws.com/'
             ),
-            "Host was suppose to use DNS style, instead " "got: {}".format(
+            "Host was suppose to use DNS style, instead got: {}".format(
                 post_args['url']
             ),
         )

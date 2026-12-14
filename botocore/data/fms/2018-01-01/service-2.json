@@ -4,8 +4,11 @@
     "apiVersion":"2018-01-01",
     "endpointPrefix":"fms",
     "jsonVersion":"1.1",
-    "protocol":"json",
-    "protocols":["json"],
+    "protocol":"smithy-rpc-v2-cbor",
+    "protocols":[
+      "smithy-rpc-v2-cbor",
+      "json"
+    ],
     "serviceAbbreviation":"FMS",
     "serviceFullName":"Firewall Management Service",
     "serviceId":"FMS",
@@ -1177,8 +1180,7 @@
     },
     "DeleteNotificationChannelRequest":{
       "type":"structure",
-      "members":{
-      }
+      "members":{}
     },
     "DeletePolicyRequest":{
       "type":"structure",
@@ -1244,8 +1246,7 @@
     },
     "DisassociateAdminAccountRequest":{
       "type":"structure",
-      "members":{
-      }
+      "members":{}
     },
     "DisassociateThirdPartyFirewallRequest":{
       "type":"structure",
@@ -1783,8 +1784,7 @@
     },
     "GetAdminAccountRequest":{
       "type":"structure",
-      "members":{
-      }
+      "members":{}
     },
     "GetAdminAccountResponse":{
       "type":"structure",
@@ -1877,8 +1877,7 @@
     },
     "GetNotificationChannelRequest":{
       "type":"structure",
-      "members":{
-      }
+      "members":{}
     },
     "GetNotificationChannelResponse":{
       "type":"structure",
@@ -4391,8 +4390,7 @@
     },
     "TagResourceResponse":{
       "type":"structure",
-      "members":{
-      }
+      "members":{}
     },
     "TagValue":{
       "type":"string",
@@ -4560,8 +4558,7 @@
     },
     "UntagResourceResponse":{
       "type":"structure",
-      "members":{
-      }
+      "members":{}
     },
     "UpdateToken":{
       "type":"string",

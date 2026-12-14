@@ -11,6 +11,7 @@
 # ANY KIND, either express or implied. See the License for the specific
 # language governing permissions and limitations under the License.
 import datetime
+import io
 import re
 
 import pytest
@@ -22,6 +23,7 @@ from botocore.compat import parse_qs, urlsplit
 from botocore.config import Config
 from botocore.exceptions import (
     ClientError,
+    ConnectionError,
     InvalidS3UsEast1RegionalEndpointConfigError,
     ParamValidationError,
     UnsupportedS3AccesspointConfigurationError,
@@ -39,7 +41,23 @@ from tests import (
     unittest,
 )
 
-DATE = datetime.datetime(2021, 8, 27, 0, 0, 0)
+DATE = datetime.datetime(2021, 8, 27, 0, 0, 0, tzinfo=datetime.timezone.utc)
+
+
+class NonSeekableStream(io.RawIOBase):
+    def __init__(self, data):
+        self._data = data
+        self._pos = 0
+
+    def read(self, size=-1):
+        if size == -1:
+            size = len(self._data) - self._pos
+        chunk = self._data[self._pos : self._pos + size]
+        self._pos += len(chunk)
+        return chunk
+
+    def readable(self):
+        return True
 
 
 class TestS3BucketValidation(unittest.TestCase):
@@ -132,7 +150,7 @@ class TestS3ClientConfigResolution(BaseS3ClientConfigurationTest):
     def test_client_s3_dualstack_handles_uppercase_true(self):
         with temporary_file("w") as f:
             self.set_config_file(
-                f, "[default]\n" "s3 = \n" "    use_dualstack_endpoint = True"
+                f, "[default]\ns3 = \n    use_dualstack_endpoint = True"
             )
             client = self.create_s3_client()
             self.assertEqual(
@@ -142,7 +160,7 @@ class TestS3ClientConfigResolution(BaseS3ClientConfigurationTest):
     def test_client_s3_dualstack_handles_lowercase_true(self):
         with temporary_file("w") as f:
             self.set_config_file(
-                f, "[default]\n" "s3 = \n" "    use_dualstack_endpoint = true"
+                f, "[default]\ns3 = \n    use_dualstack_endpoint = true"
             )
             client = self.create_s3_client()
             self.assertEqual(
@@ -152,7 +170,7 @@ class TestS3ClientConfigResolution(BaseS3ClientConfigurationTest):
     def test_client_s3_accelerate_handles_uppercase_true(self):
         with temporary_file("w") as f:
             self.set_config_file(
-                f, "[default]\n" "s3 = \n" "    use_accelerate_endpoint = True"
+                f, "[default]\ns3 = \n    use_accelerate_endpoint = True"
             )
             client = self.create_s3_client()
             self.assertEqual(
@@ -162,7 +180,7 @@ class TestS3ClientConfigResolution(BaseS3ClientConfigurationTest):
     def test_client_s3_accelerate_handles_lowercase_true(self):
         with temporary_file("w") as f:
             self.set_config_file(
-                f, "[default]\n" "s3 = \n" "    use_accelerate_endpoint = true"
+                f, "[default]\ns3 = \n    use_accelerate_endpoint = true"
             )
             client = self.create_s3_client()
             self.assertEqual(
@@ -172,7 +190,7 @@ class TestS3ClientConfigResolution(BaseS3ClientConfigurationTest):
     def test_client_payload_signing_enabled_handles_uppercase_true(self):
         with temporary_file("w") as f:
             self.set_config_file(
-                f, "[default]\n" "s3 = \n" "    payload_signing_enabled = True"
+                f, "[default]\ns3 = \n    payload_signing_enabled = True"
             )
             client = self.create_s3_client()
             self.assertEqual(
@@ -182,7 +200,7 @@ class TestS3ClientConfigResolution(BaseS3ClientConfigurationTest):
     def test_client_payload_signing_enabled_handles_lowercase_true(self):
         with temporary_file("w") as f:
             self.set_config_file(
-                f, "[default]\n" "s3 = \n" "    payload_signing_enabled = true"
+                f, "[default]\ns3 = \n    payload_signing_enabled = true"
             )
             client = self.create_s3_client()
             self.assertEqual(
@@ -192,7 +210,7 @@ class TestS3ClientConfigResolution(BaseS3ClientConfigurationTest):
     def test_includes_unmodeled_s3_config_vars(self):
         with temporary_file("w") as f:
             self.set_config_file(
-                f, "[default]\n" "s3 = \n" "    unmodeled = unmodeled_val"
+                f, "[default]\ns3 = \n    unmodeled = unmodeled_val"
             )
             client = self.create_s3_client()
             self.assertEqual(
@@ -229,7 +247,7 @@ class TestS3ClientConfigResolution(BaseS3ClientConfigurationTest):
 
     def test_use_arn_region_config_var(self):
         with temporary_file("w") as f:
-            self.set_config_file(f, "[default]\n" "s3_use_arn_region = true")
+            self.set_config_file(f, "[default]\ns3_use_arn_region = true")
             client = self.create_s3_client()
             self.assertEqual(
                 client.meta.config.s3,
@@ -241,7 +259,7 @@ class TestS3ClientConfigResolution(BaseS3ClientConfigurationTest):
     def test_use_arn_region_nested_config_var(self):
         with temporary_file("w") as f:
             self.set_config_file(
-                f, "[default]\n" "s3 = \n" "    use_arn_region = true"
+                f, "[default]\ns3 = \n    use_arn_region = true"
             )
             client = self.create_s3_client()
             self.assertEqual(
@@ -265,7 +283,7 @@ class TestS3ClientConfigResolution(BaseS3ClientConfigurationTest):
         self.environ["AWS_S3_USE_ARN_REGION"] = "false"
         with temporary_file("w") as f:
             self.set_config_file(
-                f, "[default]\n" "s3 = \n" "    use_arn_region = true"
+                f, "[default]\ns3 = \n    use_arn_region = true"
             )
             client = self.create_s3_client()
         self.assertEqual(
@@ -290,7 +308,7 @@ class TestS3ClientConfigResolution(BaseS3ClientConfigurationTest):
     def test_client_config_use_arn_region_overrides_config_var(self):
         with temporary_file("w") as f:
             self.set_config_file(
-                f, "[default]\n" "s3 = \n" "    use_arn_region = true"
+                f, "[default]\ns3 = \n    use_arn_region = true"
             )
             client = self.create_s3_client(
                 config=Config(s3={"use_arn_region": False})
@@ -315,7 +333,7 @@ class TestS3ClientConfigResolution(BaseS3ClientConfigurationTest):
     def test_us_east_1_regional_config_var(self):
         with temporary_file("w") as f:
             self.set_config_file(
-                f, "[default]\n" "s3_us_east_1_regional_endpoint = regional"
+                f, "[default]\ns3_us_east_1_regional_endpoint = regional"
             )
             client = self.create_s3_client()
             self.assertEqual(
@@ -329,9 +347,7 @@ class TestS3ClientConfigResolution(BaseS3ClientConfigurationTest):
         with temporary_file("w") as f:
             self.set_config_file(
                 f,
-                "[default]\n"
-                "s3 = \n"
-                "    us_east_1_regional_endpoint = regional",
+                "[default]\ns3 = \n    us_east_1_regional_endpoint = regional",
             )
             client = self.create_s3_client()
             self.assertEqual(
@@ -346,9 +362,7 @@ class TestS3ClientConfigResolution(BaseS3ClientConfigurationTest):
         with temporary_file("w") as f:
             self.set_config_file(
                 f,
-                "[default]\n"
-                "s3 = \n"
-                "    us_east_1_regional_endpoint = legacy",
+                "[default]\ns3 = \n    us_east_1_regional_endpoint = legacy",
             )
             client = self.create_s3_client()
         self.assertEqual(
@@ -374,9 +388,7 @@ class TestS3ClientConfigResolution(BaseS3ClientConfigurationTest):
         with temporary_file("w") as f:
             self.set_config_file(
                 f,
-                "[default]\n"
-                "s3 = \n"
-                "    us_east_1_regional_endpoint = legacy",
+                "[default]\ns3 = \n    us_east_1_regional_endpoint = legacy",
             )
             client = self.create_s3_client(
                 config=Config(s3={"us_east_1_regional_endpoint": "regional"})
@@ -483,9 +495,9 @@ class TestS3200ErrorResponse(BaseS3OperationTest):
             b"<Message>Please reduce your request rate.</Message>"
             b"</Error>"
         )
-        # Populate 5 attempts for SlowDown to validate
-        # we reached four max retries and raised an exception.
-        for i in range(5):
+        # Populate 3 attempts for SlowDown to validate
+        # we reached two max retries and raised an exception.
+        for i in range(3):
             self.http_stubber.add_response(status=200, body=error_body)
         with self.assertRaises(botocore.exceptions.ClientError) as context:
             self.client.copy_object(
@@ -493,7 +505,7 @@ class TestS3200ErrorResponse(BaseS3OperationTest):
                 CopySource="other-bucket/test.txt",
                 Key="test.txt",
             )
-        self.assertEqual(len(self.http_stubber.requests), 5)
+        self.assertEqual(len(self.http_stubber.requests), 3)
         self.assertEqual(
             context.exception.response["ResponseMetadata"]["HTTPStatusCode"],
             500,
@@ -1105,7 +1117,7 @@ class TestAccesspointArn(BaseS3ClientConfigurationTest):
         self.client.list_objects(Bucket=s3_accesspoint_arn)
         request = self.http_stubber.requests[0]
         expected_endpoint = (
-            "myendpoint-123456789012.s3-accesspoint." "us-east-1.amazonaws.com"
+            "myendpoint-123456789012.s3-accesspoint.us-east-1.amazonaws.com"
         )
         self.assert_endpoint(request, expected_endpoint)
 
@@ -1119,7 +1131,7 @@ class TestAccesspointArn(BaseS3ClientConfigurationTest):
         self.client.list_objects(Bucket=s3_accesspoint_arn)
         request = self.http_stubber.requests[0]
         expected_endpoint = (
-            "myendpoint-123456789012.s3-accesspoint." "us-east-1.amazonaws.com"
+            "myendpoint-123456789012.s3-accesspoint.us-east-1.amazonaws.com"
         )
         self.assert_endpoint(request, expected_endpoint)
 
@@ -1463,8 +1475,7 @@ class TestWriteGetObjectResponse(BaseS3ClientConfigurationTest):
             self.assert_signing_name(request, "s3-object-lambda")
             self.assert_signing_region(request, region)
             expected_endpoint = (
-                "endpoint-io.a1c1d5c7.s3-object-lambda."
-                f"{region}.amazonaws.com"
+                f"endpoint-io.a1c1d5c7.s3-object-lambda.{region}.amazonaws.com"
             )
             self.assert_endpoint(request, expected_endpoint)
 
@@ -1535,6 +1546,47 @@ class TestS3SigV4(BaseS3OperationTest):
         )
         body = self.http_stubber.requests[0].body.read()
         self.assertIn(b"x-amz-checksum-crc32:eCQEmA==", body)
+
+    def test_trailing_checksum_set_with_content_length_removes_header(self):
+        with self.http_stubber:
+            self.client.put_object(
+                Bucket="foo", Key="bar", Body="baz", ContentLength=123
+            )
+        sent_headers = self.get_sent_headers()
+        self.assertEqual(sent_headers["Content-Encoding"], b"aws-chunked")
+        self.assertEqual(sent_headers["Transfer-Encoding"], b"chunked")
+        self.assertEqual(
+            sent_headers["X-Amz-Trailer"], b"x-amz-checksum-crc32"
+        )
+        self.assertEqual(sent_headers["X-Amz-Decoded-Content-Length"], b"3")
+        self.assertEqual(
+            sent_headers["x-amz-content-sha256"],
+            b"STREAMING-UNSIGNED-PAYLOAD-TRAILER",
+        )
+        body = self.http_stubber.requests[0].body.read()
+        self.assertIn(b"x-amz-checksum-crc32:eCQEmA==", body)
+        self.assertNotIn("Content-Length", sent_headers)
+
+    def test_trailing_checksum_non_seekable_body_uses_content_length(self):
+        with self.http_stubber:
+            self.client.put_object(
+                Bucket="foo",
+                Key="bar",
+                Body=NonSeekableStream(b"hello world"),
+                ContentLength=11,
+            )
+        sent_headers = self.get_sent_headers()
+        self.assertEqual(sent_headers["Content-Encoding"], b"aws-chunked")
+        self.assertEqual(sent_headers["Transfer-Encoding"], b"chunked")
+        self.assertEqual(
+            sent_headers["X-Amz-Trailer"], b"x-amz-checksum-crc32"
+        )
+        self.assertEqual(sent_headers["X-Amz-Decoded-Content-Length"], b"11")
+        self.assertEqual(
+            sent_headers["x-amz-content-sha256"],
+            b"STREAMING-UNSIGNED-PAYLOAD-TRAILER",
+        )
+        self.assertNotIn("Content-Length", sent_headers)
 
     def test_trailing_checksum_set_empty_body(self):
         with self.http_stubber:
@@ -1686,7 +1738,11 @@ class TestS3SigV4(BaseS3OperationTest):
 class TestCanSendIntegerHeaders(BaseSessionTest):
     def test_int_values_with_sigv4(self):
         s3 = self.session.create_client(
-            "s3", config=Config(signature_version="s3v4")
+            "s3",
+            config=Config(
+                signature_version="s3v4",
+                request_checksum_calculation="when_required",
+            ),
         )
         with ClientHTTPStubber(s3) as http_stubber:
             http_stubber.add_response()
@@ -1774,12 +1830,12 @@ class TestRegionRedirect(BaseS3OperationTest):
         self.assertEqual(len(self.http_stubber.requests), 2)
 
         initial_url = (
-            "https://s3.us-west-2.amazonaws.com/foo" "?encoding-type=url"
+            "https://s3.us-west-2.amazonaws.com/foo?encoding-type=url"
         )
         self.assertEqual(self.http_stubber.requests[0].url, initial_url)
 
         fixed_url = (
-            "https://s3.eu-central-1.amazonaws.com/foo" "?encoding-type=url"
+            "https://s3.eu-central-1.amazonaws.com/foo?encoding-type=url"
         )
         self.assertEqual(self.http_stubber.requests[1].url, fixed_url)
 
@@ -1801,12 +1857,12 @@ class TestRegionRedirect(BaseS3OperationTest):
 
         self.assertEqual(len(self.http_stubber.requests), 3)
         initial_url = (
-            "https://s3.us-west-2.amazonaws.com/foo" "?encoding-type=url"
+            "https://s3.us-west-2.amazonaws.com/foo?encoding-type=url"
         )
         self.assertEqual(self.http_stubber.requests[0].url, initial_url)
 
         fixed_url = (
-            "https://s3.eu-central-1.amazonaws.com/foo" "?encoding-type=url"
+            "https://s3.eu-central-1.amazonaws.com/foo?encoding-type=url"
         )
         self.assertEqual(self.http_stubber.requests[1].url, fixed_url)
         self.assertEqual(self.http_stubber.requests[2].url, fixed_url)
@@ -1825,13 +1881,12 @@ class TestRegionRedirect(BaseS3OperationTest):
 
             self.assertEqual(len(http_stubber.requests), 2)
             initial_url = (
-                "https://foo.s3.us-west-2.amazonaws.com/" "?encoding-type=url"
+                "https://foo.s3.us-west-2.amazonaws.com/?encoding-type=url"
             )
             self.assertEqual(http_stubber.requests[0].url, initial_url)
 
             fixed_url = (
-                "https://foo.s3.eu-central-1.amazonaws.com/"
-                "?encoding-type=url"
+                "https://foo.s3.eu-central-1.amazonaws.com/?encoding-type=url"
             )
             self.assertEqual(http_stubber.requests[1].url, fixed_url)
 
@@ -2131,6 +2186,14 @@ class TestGeneratePresigned(BaseS3OperationTest):
         url = client.generate_presigned_url(ClientMethod="list_buckets")
         self.assertEqual("https://s3.amazonaws.com/", url)
 
+    def _assert_no_ssec_in_url(self, url, prefix):
+        qs = parse_qs(urlsplit(url).query)
+        for suffix in ("algorithm", "key", "key-md5"):
+            self.assertNotIn(f"{prefix}{suffix}", qs)
+        # base64 of "a" * 32, the SSECustomerKey value.
+        self.assertNotIn("YWFhYWFh", url)
+        self.assertIn("Signature", qs)
+
     def test_presign_url_with_ssec(self):
         config = Config(signature_version="s3")
         client = self.session.create_client("s3", "us-east-1", config=config)
@@ -2143,9 +2206,45 @@ class TestGeneratePresigned(BaseS3OperationTest):
                 "SSECustomerAlgorithm": "AES256",
             },
         )
-        # The md5 of the sse-c key will be injected when parameters are
-        # built so it should show up in the presigned url as well.
-        self.assertIn("x-amz-server-side-encryption-customer-key-md5=", url)
+        # SSE-C values are signed but must be sent as headers, so they
+        # are not put in the presigned url.
+        self._assert_no_ssec_in_url(
+            url, "x-amz-server-side-encryption-customer-"
+        )
+
+    def test_presign_url_with_ssec_default_config(self):
+        client = self.session.create_client("s3", "us-east-1")
+        url = client.generate_presigned_url(
+            ClientMethod="get_object",
+            Params={
+                "Bucket": "mybucket",
+                "Key": "mykey",
+                "SSECustomerKey": "a" * 32,
+                "SSECustomerAlgorithm": "AES256",
+            },
+        )
+        self.assertIn("AWSAccessKeyId=", url)
+        self._assert_no_ssec_in_url(
+            url, "x-amz-server-side-encryption-customer-"
+        )
+
+    def test_presign_url_with_copy_source_ssec(self):
+        config = Config(signature_version="s3")
+        client = self.session.create_client("s3", "us-east-1", config=config)
+        url = client.generate_presigned_url(
+            ClientMethod="copy_object",
+            Params={
+                "Bucket": "mybucket",
+                "Key": "mykey",
+                "CopySource": "otherbucket/otherkey",
+                "CopySourceSSECustomerKey": "a" * 32,
+                "CopySourceSSECustomerAlgorithm": "AES256",
+            },
+        )
+        self._assert_no_ssec_in_url(
+            url, "x-amz-copy-source-server-side-encryption-customer-"
+        )
+        self.assertIn("x-amz-copy-source=", url)
 
     def test_presign_s3_accelerate(self):
         config = Config(
@@ -2230,6 +2329,32 @@ class TestGeneratePresigned(BaseS3OperationTest):
             "get_object", {"Bucket": "mybucket", "Key": "mykey"}
         )
         self.assert_is_v2_presigned_url(url)
+
+    def test_presign_uses_v4_for_get_part_in_us_east_1(self):
+        client = self.session.create_client("s3", "us-east-1")
+        url = client.generate_presigned_url(
+            "get_part",
+            {
+                "Bucket": "mybucket",
+                "Key": "mykey",
+                "UploadId": "my-upload-id",
+                "PartNumber": 1,
+            },
+        )
+        self.assertIn("Algorithm=AWS4-HMAC-SHA256", url)
+
+    def test_presign_uses_v4_for_get_part_in_aws_global(self):
+        client = self.session.create_client("s3", "aws-global")
+        url = client.generate_presigned_url(
+            "get_part",
+            {
+                "Bucket": "mybucket",
+                "Key": "mykey",
+                "UploadId": "my-upload-id",
+                "PartNumber": 1,
+            },
+        )
+        self.assertIn("Algorithm=AWS4-HMAC-SHA256", url)
 
 
 CHECKSUM_TEST_CASES = [
@@ -2339,6 +2464,32 @@ def test_checksum_content_encoding(content_encoding, expected_header):
         s3.put_object(**op_kwargs)
         request_headers = http_stubber.requests[-1].headers
         assert request_headers["Content-Encoding"] == expected_header
+
+
+@mock.patch('botocore.endpoint.URLLib3Session.send')
+@mock.patch('botocore.client.apply_request_checksum')
+def test_retries_reuse_request_checksum(
+    mock_apply_request_checksum, mock_urllib3_session_send
+):
+    # Force retry behavior.
+    mock_urllib3_session_send.side_effect = ConnectionError(error='Fake error')
+    op_kwargs = {
+        "Bucket": "mybucket",
+        "Key": "mykey",
+        "Body": b"foo",
+        "ChecksumAlgorithm": "CRC32",
+    }
+    s3 = _create_s3_client(
+        retries={
+            'max_attempts': 1,
+        }
+    )
+    with pytest.raises(ConnectionError):
+        s3.put_object(**op_kwargs)
+    # Ensure sending request was retried.
+    assert mock_urllib3_session_send.call_count == 2
+    # But request checksum was only calculated once.
+    assert mock_apply_request_checksum.call_count == 1
 
 
 def _s3_addressing_test_cases():
@@ -2885,8 +3036,7 @@ def _s3_addressing_test_cases():
         key="key",
         # More than two extra parts is not allowed.
         customer_provided_endpoint=(
-            "https://s3-accelerate.dualstack.dualstack.dualstack"
-            ".amazonaws.com"
+            "https://s3-accelerate.dualstack.dualstack.dualstack.amazonaws.com"
         ),
         expected_url=(
             "https://s3-accelerate.dualstack.dualstack.dualstack.amazonaws.com"
@@ -3311,8 +3461,7 @@ def _s3_addressing_test_cases():
     )
 
     s3_object_lambda_arn = (
-        "arn:aws:s3-object-lambda:us-east-1:"
-        "123456789012:accesspoint:mybanner"
+        "arn:aws:s3-object-lambda:us-east-1:123456789012:accesspoint:mybanner"
     )
     yield dict(
         region="aws-global",
@@ -3444,6 +3593,7 @@ def _create_s3_client(
     s3_config=None,
     signature_version="s3v4",
     use_fips_endpoint=None,
+    retries=None,
 ):
     environ = {}
     with mock.patch("os.environ", environ):
@@ -3457,6 +3607,7 @@ def _create_s3_client(
             signature_version=signature_version,
             s3=s3_config,
             use_fips_endpoint=use_fips_endpoint,
+            retries=retries,
         )
         s3 = session.create_client(
             "s3",

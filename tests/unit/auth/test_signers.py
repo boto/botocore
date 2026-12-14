@@ -14,6 +14,7 @@
 # language governing permissions and limitations under the License.
 import base64
 import datetime
+import hashlib
 import io
 import json
 import time
@@ -22,15 +23,18 @@ import botocore.auth
 import botocore.credentials
 from botocore.awsrequest import AWSRequest
 from botocore.compat import HTTPHeaders, parse_qs, urlsplit
+from botocore.exceptions import UnseekableStreamError
 from tests import mock, unittest
 
 
 class BaseTestWithFixedDate(unittest.TestCase):
     def setUp(self):
-        self.fixed_date = datetime.datetime(2014, 3, 10, 17, 2, 55, 0)
+        self.fixed_date = datetime.datetime(
+            2014, 3, 10, 17, 2, 55, 0, tzinfo=datetime.timezone.utc
+        )
         self.datetime_patch = mock.patch('botocore.auth.datetime.datetime')
         self.datetime_mock = self.datetime_patch.start()
-        self.datetime_mock.utcnow.return_value = self.fixed_date
+        self.datetime_mock.now.return_value = self.fixed_date
         self.datetime_mock.strptime.return_value = self.fixed_date
 
     def tearDown(self):
@@ -374,7 +378,7 @@ class TestS3SigV4Auth(BaseTestWithFixedDate):
         cqs = self.auth.canonical_query_string(request)
         self.assertEqual('marker=%C3%A4%C3%B6%C3%BC-01.txt&prefix=', cqs)
 
-    def _test_blacklist_header(self, header, value):
+    def _test_blocklist_header(self, header, value):
         request = AWSRequest()
         request.url = 'https://s3.amazonaws.com/bucket/foo'
         request.method = 'PUT'
@@ -384,18 +388,63 @@ class TestS3SigV4Auth(BaseTestWithFixedDate):
         )
         auth = self.AuthClass(credentials, 's3', 'us-east-1')
         auth.add_auth(request)
-        self.assertNotIn(header, request.headers['Authorization'])
+        signed_headers = (
+            request.headers['Authorization']
+            .split('SignedHeaders=', 1)[1]
+            .split(',', 1)[0]
+        )
+        self.assertNotIn(header.lower(), signed_headers.split(';'))
 
-    def test_blacklist_expect_headers(self):
-        self._test_blacklist_header('expect', '100-continue')
+    def test_blocklist_expect_headers(self):
+        self._test_blocklist_header('expect', '100-continue')
 
-    def test_blacklist_trace_id(self):
-        self._test_blacklist_header(
+    def test_blocklist_trace_id(self):
+        self._test_blocklist_header(
             'x-amzn-trace-id', 'Root=foo;Parent=bar;Sampleid=1'
         )
 
-    def test_blacklist_headers(self):
-        self._test_blacklist_header('user-agent', 'botocore/1.4.11')
+    def test_blocklist_user_agent_header(self):
+        self._test_blocklist_header('user-agent', 'botocore/1.4.11')
+
+    def test_blocklist_transfer_encoding_header(self):
+        self._test_blocklist_header('transfer-encoding', 'chunked')
+
+    def test_blocklist_connection_header(self):
+        self._test_blocklist_header('connection', 'keep-alive')
+
+    def test_blocklist_keep_alive_header(self):
+        self._test_blocklist_header('keep-alive', 'timeout=5')
+
+    def test_blocklist_proxy_authenticate_header(self):
+        self._test_blocklist_header(
+            'proxy-authenticate', 'Basic realm="proxy.example.com"'
+        )
+
+    def test_blocklist_proxy_authorization_header(self):
+        self._test_blocklist_header(
+            'proxy-authorization', 'Basic YWxhZGRpbjpvcGVuc2VzYW1l'
+        )
+
+    def test_blocklist_te_header(self):
+        self._test_blocklist_header('te', 'trailers')
+
+    def test_blocklist_trailer_header(self):
+        self._test_blocklist_header('trailer', 'x-amz-checksum-sha256')
+
+    def test_blocklist_upgrade_header(self):
+        self._test_blocklist_header('upgrade', 'websocket')
+
+    def test_blocklist_traceparent_header(self):
+        self._test_blocklist_header(
+            'traceparent',
+            '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01',
+        )
+
+    def test_blocklist_tracestate_header(self):
+        self._test_blocklist_header('tracestate', 'vendor=state')
+
+    def test_blocklist_baggage_header(self):
+        self._test_blocklist_header('baggage', 'userId=alice,serverNode=DF28')
 
     def test_uses_sha256_if_config_value_is_true(self):
         self.client_config.s3['payload_signing_enabled'] = True
@@ -521,9 +570,11 @@ class TestSigV4(unittest.TestCase):
             'datetime',
             mock.Mock(wraps=datetime.datetime),
         ) as mock_datetime:
-            original_utcnow = datetime.datetime(2014, 1, 1, 0, 0)
+            original_now = datetime.datetime(
+                2014, 1, 1, 0, 0, tzinfo=datetime.timezone.utc
+            )
 
-            mock_datetime.utcnow.return_value = original_utcnow
+            mock_datetime.now.return_value = original_now
             # Go through the add_auth process once. This will attach
             # a timestamp to the request at the beginning of auth.
             auth.add_auth(request)
@@ -531,8 +582,8 @@ class TestSigV4(unittest.TestCase):
             # Ensure the date is in the Authorization header
             self.assertIn('20140101', request.headers['Authorization'])
             # Now suppose the utc time becomes the next day all of a sudden
-            mock_datetime.utcnow.return_value = datetime.datetime(
-                2014, 1, 2, 0, 0
+            mock_datetime.now.return_value = datetime.datetime(
+                2014, 1, 2, 0, 0, tzinfo=datetime.timezone.utc
             )
             # Smaller methods like the canonical request and string_to_sign
             # should  have the timestamp attached to the request in their
@@ -587,6 +638,69 @@ class TestSigV4(unittest.TestCase):
         auth.add_auth(request)
         sha_header = request.headers['X-Amz-Content-SHA256']
         self.assertEqual(sha_header, 'UNSIGNED-PAYLOAD')
+
+    def test_payload_signed_over_http_even_if_disabled_in_context(self):
+        body = b'payload over plain http'
+        request = AWSRequest()
+        request.data = body
+        request.url = 'http://amazonaws.com'
+        request.context['payload_signing_enabled'] = False
+        request.method = 'PUT'
+        auth = self.create_signer()
+        auth.add_auth(request)
+        self.assertNotIn('X-Amz-Content-SHA256', request.headers)
+        canonical_request = auth.canonical_request(request)
+        self.assertTrue(
+            canonical_request.endswith(hashlib.sha256(body).hexdigest())
+        )
+
+    def test_seekable_payload_signed_over_http_even_if_disabled(self):
+        body = b'payload over plain http'
+        stream = io.BytesIO(b'xx' + body)
+        stream.seek(2)
+        request = AWSRequest()
+        request.data = stream
+        request.url = 'http://amazonaws.com'
+        request.context['payload_signing_enabled'] = False
+        request.method = 'PUT'
+        auth = self.create_signer()
+        auth.add_auth(request)
+        self.assertNotIn('X-Amz-Content-SHA256', request.headers)
+        canonical_request = auth.canonical_request(request)
+        self.assertTrue(
+            canonical_request.endswith(hashlib.sha256(body).hexdigest())
+        )
+        self.assertEqual(stream.tell(), 2)
+
+    def test_stale_unsigned_payload_header_removed_over_http(self):
+        body = b'payload over plain http'
+        request = AWSRequest()
+        request.data = body
+        request.url = 'http://amazonaws.com'
+        request.headers['X-Amz-Content-SHA256'] = 'UNSIGNED-PAYLOAD'
+        request.context['payload_signing_enabled'] = False
+        request.method = 'PUT'
+        auth = self.create_signer()
+        auth.add_auth(request)
+        self.assertNotIn('X-Amz-Content-SHA256', request.headers)
+        canonical_request = auth.canonical_request(request)
+        self.assertTrue(
+            canonical_request.endswith(hashlib.sha256(body).hexdigest())
+        )
+
+    def test_unseekable_payload_over_http_raises_error(self):
+        class UnseekableStream:
+            def read(self, amt=-1):
+                return b''
+
+        request = AWSRequest()
+        request.data = UnseekableStream()
+        request.url = 'http://amazonaws.com'
+        request.context['payload_signing_enabled'] = False
+        request.method = 'PUT'
+        auth = self.create_signer()
+        with self.assertRaises(UnseekableStreamError):
+            auth.add_auth(request)
 
     def test_collapse_multiple_spaces(self):
         auth = self.create_signer()
@@ -774,6 +888,55 @@ class TestS3SigV2Presign(BasePresignTest):
             query_string['Signature'], 'ZRSgywstwIruKLTLt/Bcrf9H1K4='
         )
 
+    def test_presign_excludes_ssec_headers_but_signs_them(self):
+        ssec_headers = {
+            'x-amz-server-side-encryption-customer-algorithm': 'AES256',
+            'x-amz-server-side-encryption-customer-key': 'c2VjcmV0a2V5',
+            'x-amz-server-side-encryption-customer-key-MD5': 'bWQ1',
+            'x-amz-copy-source-server-side-encryption-customer-algorithm': (
+                'AES256'
+            ),
+            'x-amz-copy-source-server-side-encryption-customer-key': (
+                'Y29weWtleQ=='
+            ),
+            'x-amz-copy-source-server-side-encryption-customer-key-MD5': (
+                'Y21kNQ=='
+            ),
+        }
+        self.request.headers['x-amz-acl'] = 'read-only'
+        for name, value in ssec_headers.items():
+            self.request.headers[name] = value
+        self.auth.add_auth(self.request)
+        query_string = self.get_parsed_query_string(self.request)
+        for name, value in ssec_headers.items():
+            self.assertNotIn(name.lower(), query_string)
+            self.assertNotIn(value, self.request.url)
+        self.assertEqual(query_string['x-amz-acl'], 'read-only')
+
+        # The SSE-C headers are still part of the signature.
+        plain_request = AWSRequest()
+        plain_request.url = self.path
+        plain_request.method = 'GET'
+        plain_request.headers['x-amz-acl'] = 'read-only'
+        self.auth.add_auth(plain_request)
+        plain_query_string = self.get_parsed_query_string(plain_request)
+        self.assertNotEqual(
+            query_string['Signature'], plain_query_string['Signature']
+        )
+        header_request = AWSRequest()
+        header_request.url = self.path
+        header_request.method = 'GET'
+        header_request.headers['x-amz-acl'] = 'read-only'
+        for name, value in ssec_headers.items():
+            header_request.headers[name] = value
+        # The header signer uses the presigned Expires value as its Date.
+        header_auth = botocore.auth.HmacV1Auth(self.credentials)
+        header_auth._get_date = lambda: query_string['Expires']
+        expected = header_auth.get_signature(
+            'GET', urlsplit(self.path), header_request.headers
+        )
+        self.assertEqual(query_string['Signature'], expected)
+
 
 class TestSigV4Presign(BasePresignTest):
     maxDiff = None
@@ -796,8 +959,8 @@ class TestSigV4Presign(BasePresignTest):
             mock.Mock(wraps=datetime.datetime),
         )
         mocked_datetime = self.datetime_patcher.start()
-        mocked_datetime.utcnow.return_value = datetime.datetime(
-            2014, 1, 1, 0, 0
+        mocked_datetime.now.return_value = datetime.datetime(
+            2014, 1, 1, 0, 0, tzinfo=datetime.timezone.utc
         )
 
     def tearDown(self):
@@ -815,7 +978,7 @@ class TestSigV4Presign(BasePresignTest):
             {
                 'X-Amz-Algorithm': 'AWS4-HMAC-SHA256',
                 'X-Amz-Credential': (
-                    'access_key/20140101/myregion/' 'myservice/aws4_request'
+                    'access_key/20140101/myregion/myservice/aws4_request'
                 ),
                 'X-Amz-Date': '20140101T000000Z',
                 'X-Amz-Expires': '60',
@@ -908,7 +1071,7 @@ class TestSigV4Presign(BasePresignTest):
             {
                 'X-Amz-Algorithm': 'AWS4-HMAC-SHA256',
                 'X-Amz-Credential': (
-                    'access_key/20140101/myregion/' 'myservice/aws4_request'
+                    'access_key/20140101/myregion/myservice/aws4_request'
                 ),
                 'X-Amz-Date': '20140101T000000Z',
                 'X-Amz-Expires': '60',
@@ -1100,8 +1263,8 @@ class TestS3SigV4Post(BaseS3PresignPostTest):
             mock.Mock(wraps=datetime.datetime),
         )
         mocked_datetime = self.datetime_patcher.start()
-        mocked_datetime.utcnow.return_value = datetime.datetime(
-            2014, 1, 1, 0, 0
+        mocked_datetime.now.return_value = datetime.datetime(
+            2014, 1, 1, 0, 0, tzinfo=datetime.timezone.utc
         )
 
     def tearDown(self):

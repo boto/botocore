@@ -11,55 +11,83 @@
 # distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF
 # ANY KIND, either express or implied. See the License for the specific
 # language governing permissions and limitations under the License.
+import base64
 import datetime
 import getpass
 import json
 import logging
 import os
+import random
 import subprocess
 import threading
 import time
+import uuid
 from collections import namedtuple
 from copy import deepcopy
-from hashlib import sha1
+from hashlib import sha1, sha256
 
+import dateutil.parser
 from dateutil.parser import parse
 from dateutil.tz import tzlocal, tzutc
 
 import botocore.compat
 import botocore.configloader
 from botocore import UNSIGNED
-from botocore.compat import compat_shell_split, total_seconds
+from botocore.compat import (
+    EC,
+    compat_shell_split,
+    total_seconds,
+)
 from botocore.config import Config
 from botocore.exceptions import (
+    ClientError,
     ConfigNotFound,
     CredentialRetrievalError,
     InfiniteLoopConfigError,
     InvalidConfigError,
+    LoginError,
+    LoginInsufficientPermissions,
+    LoginInvalidCachedTokenError,
+    LoginRefreshRequired,
+    LoginTokenLoadError,
     MetadataRetrievalError,
+    MissingDependencyException,
     PartialCredentialsError,
+    RefreshNonRecoverableError,
+    RefreshNonRecoverableWhenCredentialsExpiredError,
     RefreshWithMFAUnsupportedError,
     UnauthorizedSSOTokenError,
     UnknownCredentialError,
 )
 from botocore.tokens import SSOTokenProvider
+from botocore.useragent import register_feature_id, register_feature_ids
 from botocore.utils import (
+    INVALID_CREDENTIAL_ERROR_CODES,
+    ArnParser,
     ContainerMetadataFetcher,
     FileWebIdentityTokenLoader,
     InstanceMetadataFetcher,
     JSONFileCache,
+    LoginTokenLoader,
     SSOTokenLoader,
+    create_nested_client,
+    get_login_token_cache_directory,
     parse_key_val_file,
     resolve_imds_endpoint_mode,
 )
 
 logger = logging.getLogger(__name__)
 ReadOnlyCredentials = namedtuple(
-    'ReadOnlyCredentials', ['access_key', 'secret_key', 'token']
+    'ReadOnlyCredentials',
+    ['access_key', 'secret_key', 'token', 'account_id'],
+    defaults=(None,),
 )
 
 _DEFAULT_MANDATORY_REFRESH_TIMEOUT = 10 * 60  # 10 min
 _DEFAULT_ADVISORY_REFRESH_TIMEOUT = 15 * 60  # 15 min
+
+# Keep the original function so patched or overridden versions are detected.
+_DEFAULT_IMDS_RETRIEVE = InstanceMetadataFetcher.retrieve_iam_role_credentials
 
 
 def create_credential_resolver(session, cache=None, region_name=None):
@@ -170,12 +198,18 @@ class ProfileProviderBuilder:
     """
 
     def __init__(
-        self, session, cache=None, region_name=None, sso_token_cache=None
+        self,
+        session,
+        cache=None,
+        region_name=None,
+        sso_token_cache=None,
+        login_token_cache=None,
     ):
         self._session = session
         self._cache = cache
         self._region_name = region_name
         self._sso_token_cache = sso_token_cache
+        self._login_token_cache = login_token_cache
 
     def providers(self, profile_name, disable_env_vars=False):
         return [
@@ -185,6 +219,7 @@ class ProfileProviderBuilder:
             ),
             self._create_sso_provider(profile_name),
             self._create_shared_credential_provider(profile_name),
+            self._create_login_provider(profile_name),
             self._create_process_provider(profile_name),
             self._create_config_provider(profile_name),
         ]
@@ -234,6 +269,14 @@ class ProfileProviderBuilder:
             ),
         )
 
+    def _create_login_provider(self, profile_name):
+        return LoginProvider(
+            load_config=lambda: self._session.full_config,
+            client_creator=self._session.create_client,
+            profile_name=profile_name,
+            token_cache=self._login_token_cache,
+        )
+
 
 def get_credentials(session):
     resolver = create_credential_resolver(session)
@@ -250,6 +293,43 @@ def _parse_if_needed(value):
     return parse(value)
 
 
+def _require_expiration(value, provider, field):
+    # Some sources can return credentials with no expiration, which the
+    # refresh lifecycle needs. Raise an error that names the missing field.
+    if value is None:
+        raise CredentialRetrievalError(
+            provider=provider, error_msg=f'Response did not contain: {field}'
+        )
+    return value
+
+
+def _nonrecoverable_error_cache_ttl():
+    return random.uniform(1, 5)
+
+
+def _should_invalidate(credentials, error_code, operation_model):
+    if error_code not in INVALID_CREDENTIAL_ERROR_CODES:
+        return False
+    if not isinstance(credentials, _ResilientRefreshableCredentials):
+        return False
+    # A modeled error may refer to a token in the request rather than
+    # signing credentials, so skip credential invalidation.
+    if (
+        operation_model is not None
+        and operation_model.shape_for_error_code(error_code) is not None
+    ):
+        return False
+    return True
+
+
+def invalidate_rejected_credentials(
+    credentials, error_code, operation_model, access_key
+):
+    """Mark credentials for refresh if a service rejected them as expired."""
+    if _should_invalidate(credentials, error_code, operation_model):
+        credentials._invalidate(access_key)
+
+
 def _serialize_if_needed(value, iso=False):
     if isinstance(value, datetime.datetime):
         if iso:
@@ -262,7 +342,9 @@ def _get_client_creator(session, region_name):
     def client_creator(service_name, **kwargs):
         create_client_kwargs = {'region_name': region_name}
         create_client_kwargs.update(**kwargs)
-        return session.create_client(service_name, **create_client_kwargs)
+        return create_nested_client(
+            session, service_name, **create_client_kwargs
+        )
 
     return client_creator
 
@@ -310,9 +392,12 @@ class Credentials:
     :param str token: The security token, valid only for session credentials.
     :param str method: A string which identifies where the credentials
         were found.
+    :param str account_id: (optional) An account ID associated with the credentials.
     """
 
-    def __init__(self, access_key, secret_key, token=None, method=None):
+    def __init__(
+        self, access_key, secret_key, token=None, method=None, account_id=None
+    ):
         self.access_key = access_key
         self.secret_key = secret_key
         self.token = token
@@ -320,6 +405,7 @@ class Credentials:
         if method is None:
             method = 'explicit'
         self.method = method
+        self.account_id = account_id
 
         self._normalize()
 
@@ -335,8 +421,14 @@ class Credentials:
 
     def get_frozen_credentials(self):
         return ReadOnlyCredentials(
-            self.access_key, self.secret_key, self.token
+            self.access_key, self.secret_key, self.token, self.account_id
         )
+
+    def get_deferred_property(self, property_name):
+        def get_property():
+            return getattr(self, property_name, None)
+
+        return get_property
 
 
 class RefreshableCredentials(Credentials):
@@ -372,17 +464,20 @@ class RefreshableCredentials(Credentials):
         time_fetcher=_local_now,
         advisory_timeout=None,
         mandatory_timeout=None,
+        account_id=None,
     ):
         self._refresh_using = refresh_using
         self._access_key = access_key
         self._secret_key = secret_key
         self._token = token
+        self._account_id = account_id
         self._expiry_time = expiry_time
+        self._staged_expiry_time = None
         self._time_fetcher = time_fetcher
         self._refresh_lock = threading.Lock()
         self.method = method
         self._frozen_credentials = ReadOnlyCredentials(
-            access_key, secret_key, token
+            access_key, secret_key, token, account_id
         )
         self._normalize()
         if advisory_timeout is not None:
@@ -416,6 +511,7 @@ class RefreshableCredentials(Credentials):
             expiry_time=cls._expiry_datetime(metadata['expiry_time']),
             method=method,
             refresh_using=refresh_using,
+            account_id=metadata.get('account_id'),
             **kwargs,
         )
         return instance
@@ -458,6 +554,19 @@ class RefreshableCredentials(Credentials):
     @token.setter
     def token(self, value):
         self._token = value
+
+    @property
+    def account_id(self):
+        """Warning: Using this property can lead to race conditions if you
+        access another property subsequently along the refresh boundary.
+        Please use get_frozen_credentials instead.
+        """
+        self._refresh()
+        return self._account_id
+
+    @account_id.setter
+    def account_id(self, value):
+        self._account_id = value
 
     def _seconds_remaining(self):
         delta = self._expiry_time - self._time_fetcher()
@@ -553,10 +662,11 @@ class RefreshableCredentials(Credentials):
             # The end result will be that we'll use the current
             # set of temporary credentials we have.
             return
-        self._set_from_data(metadata)
-        self._frozen_credentials = ReadOnlyCredentials(
-            self._access_key, self._secret_key, self._token
-        )
+        try:
+            self._set_from_data(metadata)
+            self._publish_refresh()
+        finally:
+            self._staged_expiry_time = None
         if self._is_expired():
             # We successfully refreshed credentials but for whatever
             # reason, our refreshing function returned credentials
@@ -591,11 +701,20 @@ class RefreshableCredentials(Credentials):
         self.access_key = data['access_key']
         self.secret_key = data['secret_key']
         self.token = data['token']
-        self._expiry_time = parse(data['expiry_time'])
+        self._staged_expiry_time = parse(data['expiry_time'])
+        self.account_id = data.get('account_id')
         logger.debug(
-            "Retrieved credentials will expire at: %s", self._expiry_time
+            "Retrieved credentials will expire at: %s",
+            self._staged_expiry_time,
         )
         self._normalize()
+
+    def _publish_refresh(self):
+        self._frozen_credentials = ReadOnlyCredentials(
+            self._access_key, self._secret_key, self._token, self._account_id
+        )
+        if self._staged_expiry_time is not None:
+            self._expiry_time = self._staged_expiry_time
 
     def get_frozen_credentials(self):
         """Return immutable credentials.
@@ -646,7 +765,9 @@ class DeferredRefreshableCredentials(RefreshableCredentials):
         self._access_key = None
         self._secret_key = None
         self._token = None
+        self._account_id = None
         self._expiry_time = None
+        self._staged_expiry_time = None
         self._time_fetcher = time_fetcher
         self._refresh_lock = threading.Lock()
         self.method = method
@@ -658,8 +779,403 @@ class DeferredRefreshableCredentials(RefreshableCredentials):
         return super().refresh_needed(refresh_in)
 
 
+class _ResilientRefreshableCredentials(RefreshableCredentials):
+    """Refreshable credentials that fall back to cached credentials when refresh fails."""
+
+    _mandatory_refresh_timeout = 60  # 1 min
+    _nonrecoverable_sts_error_codes = frozenset(
+        (
+            'AccessDenied',
+            'IDPRejectedClaim',
+            'InvalidIdentityToken',
+            'MalformedPolicyDocument',
+            'PackedPolicyTooLarge',
+            'RegionDisabledException',
+        )
+    )
+    _nonrecoverable_login_error_codes = frozenset(('ValidationException',))
+    _nonrecoverable_error_codes_by_method = {
+        'assume-role': _nonrecoverable_sts_error_codes,
+        'assume-role-with-web-identity': _nonrecoverable_sts_error_codes,
+        'login': _nonrecoverable_login_error_codes,
+    }
+
+    def __init__(
+        self,
+        access_key,
+        secret_key,
+        token,
+        expiry_time,
+        refresh_using,
+        method,
+        time_fetcher=_local_now,
+        account_id=None,
+        invalidate_provider_cache=None,
+        bypass_provider_cache=None,
+    ):
+        super().__init__(
+            access_key,
+            secret_key,
+            token,
+            expiry_time,
+            refresh_using,
+            method,
+            time_fetcher=time_fetcher,
+            account_id=account_id,
+        )
+        self._init_refresh_failure_state(
+            invalidate_provider_cache, bypass_provider_cache
+        )
+        if self._expiry_time is not None:
+            self._advisory_refresh_timeout = (
+                self._compute_advisory_refresh_timeout(self._expiry_time)
+            )
+
+    def _init_refresh_failure_state(
+        self, invalidate_provider_cache=None, bypass_provider_cache=None
+    ):
+        self._invalidate_provider_cache = invalidate_provider_cache
+        self._bypass_provider_cache = bypass_provider_cache
+        self._invalidated_access_key = None
+        self._refresh_blocked_until = None
+        self._cached_nonrecoverable_error = None
+        self._cached_nonrecoverable_error_expires_at = None
+
+    def _compute_advisory_refresh_timeout(self, expiry_time):
+        # Compute the advisory refresh timeout from the credential lifetime at
+        # the time the credential set is created or refreshed:
+        # <= 20 min -> 5 min
+        # > 20 min and < 90 min -> 15 min
+        # >= 90 min -> 60 min
+        lifetime = total_seconds(expiry_time - self._time_fetcher())
+        if lifetime <= 20 * 60:
+            return 5 * 60
+        if lifetime < 90 * 60:
+            return 15 * 60
+        return 60 * 60
+
+    def _in_refresh_backoff(self):
+        refresh_blocked_until = self._refresh_blocked_until
+        if refresh_blocked_until is None:
+            return False
+        return self._time_fetcher() < refresh_blocked_until
+
+    def _get_cached_nonrecoverable_error(self):
+        # Return the cached non-recoverable error while its TTL is still active.
+        cached_error = self._cached_nonrecoverable_error
+        expires_at = self._cached_nonrecoverable_error_expires_at
+        if cached_error is None or expires_at is None:
+            return None
+        if self._time_fetcher() >= expires_at:
+            return None
+        return cached_error
+
+    def _cache_nonrecoverable_error(self, error):
+        self._cached_nonrecoverable_error = error
+        self._cached_nonrecoverable_error_expires_at = (
+            self._time_fetcher()
+            + datetime.timedelta(seconds=_nonrecoverable_error_cache_ttl())
+        )
+
+    def _clear_refresh_failure_state(self):
+        self._refresh_blocked_until = None
+        self._cached_nonrecoverable_error = None
+        self._cached_nonrecoverable_error_expires_at = None
+
+    def _enter_refresh_backoff(self, error):
+        # Apply a jittered 1-10 minute backoff based on remaining credential
+        # lifetime to limit retries after a failed refresh.
+        now = self._time_fetcher()
+        remaining = max(total_seconds(self._expiry_time - now), 0)
+        upper = max(90, min(remaining / 2, 600))
+        backoff = random.uniform(60, upper)
+        self._refresh_blocked_until = now + datetime.timedelta(seconds=backoff)
+        logger.warning(
+            "Credential refresh failed: %s. The SDK will continue using "
+            "cached credentials. A refresh of these credentials will be "
+            "attempted again after %.0f seconds.",
+            error,
+            backoff,
+        )
+
+    def _apply_pending_invalidation(self):
+        # Invalidation only records the rejected key while a refresh holds
+        # the lock. If that refresh fails, expire the credentials so the
+        # backoff is calculated as if they have no lifetime left.
+        now = self._time_fetcher()
+        if self._credentials_rejected() and self._expiry_time > now:
+            self._expiry_time = now
+
+    def _credentials_rejected(self):
+        # Invalidation records the access key of credentials that a service
+        # rejected. It is cleared when a refresh returns new credentials.
+        return (
+            self._access_key is not None
+            and self._invalidated_access_key == self._access_key
+        )
+
+    def _cap_refresh_backoff(self, now):
+        # Invalidation may leave a backoff calculated from the credentials'
+        # previous lifetime. Cap it now that the credentials are expired.
+        blocked_until = self._refresh_blocked_until
+        if blocked_until is None:
+            return
+        if total_seconds(blocked_until - now) > 90:
+            backoff = random.uniform(60, 90)
+            self._refresh_blocked_until = now + datetime.timedelta(
+                seconds=backoff
+            )
+
+    def _refresh(self):
+        # Avoid acquiring the refresh lock when credentials are still usable.
+        if not self.refresh_needed():
+            return
+
+        # A recent refresh failed, so continue using cached credentials
+        # until another refresh attempt is allowed.
+        if self._in_refresh_backoff():
+            logger.debug(
+                "Credential refresh is in backoff following a failed attempt. "
+                "Using cached credentials. The next refresh attempt is allowed "
+                "at %s.",
+                self._refresh_blocked_until,
+            )
+            return
+
+        # Don't block if another thread is already refreshing credentials.
+        if self._refresh_lock.acquire(False):
+            try:
+                if not self.refresh_needed():
+                    return
+                self._protected_refresh()
+                return
+            finally:
+                self._refresh_lock.release()
+        elif self.refresh_needed(self._mandatory_refresh_timeout):
+            # Inside the mandatory window, wait for the in-progress refresh
+            # attempt before deciding whether another refresh is needed.
+            with self._refresh_lock:
+                if not self.refresh_needed(self._mandatory_refresh_timeout):
+                    return
+                self._protected_refresh()
+
+    def _protected_refresh(self):
+        # Precondition: the refresh lock is held by the current thread.
+        cached_error = self._get_cached_nonrecoverable_error()
+        if cached_error is not None:
+            raise cached_error
+        if self._in_refresh_backoff():
+            # Another caller entered refresh backoff while we were waiting
+            # for the lock. Skip the refresh attempt.
+            return
+        if (
+            self._frozen_credentials is not None
+            and self._bypass_provider_cache is not None
+        ):
+            # Make sure the refresh fetches new credentials instead of
+            # getting the current ones back from the provider's cache.
+            self._bypass_provider_cache(self._access_key)
+        try:
+            credential_data = self._refresh_using()
+        except Exception as e:
+            self._handle_refresh_exception(e)
+            return
+        validation_error = self._validate_credential_data(credential_data)
+        if validation_error is not None:
+            self._handle_invalid_refresh_response(validation_error)
+            return
+        if (
+            self._invalidated_access_key is not None
+            and credential_data['access_key'] == self._invalidated_access_key
+        ):
+            # The source returned the credentials the service rejected.
+            self._handle_invalid_refresh_response(
+                "Credential source returned the rejected credentials"
+            )
+            return
+        self._invalidated_access_key = None
+        try:
+            self._set_from_validated_data(credential_data)
+            self._publish_refresh()
+        finally:
+            self._staged_expiry_time = None
+        self._clear_refresh_failure_state()
+
+    def _validate_credential_data(self, data):
+        expected_keys = ['access_key', 'secret_key', 'token', 'expiry_time']
+        if not data:
+            missing_keys = expected_keys
+        else:
+            missing_keys = [k for k in expected_keys if k not in data]
+        if missing_keys:
+            return f"Response did not contain: {', '.join(missing_keys)}"
+
+        expiry_time = data['expiry_time']
+        try:
+            expiry_time = parse(expiry_time)
+            # Allow expired credentials on initial fetch to support
+            # static stability, but require unexpired credentials on
+            # subsequent refreshes.
+            if (
+                expiry_time <= self._time_fetcher()
+                and self._frozen_credentials is not None
+            ):
+                return "Credential source returned expired credentials"
+        except (TypeError, ValueError, OverflowError) as e:
+            return f"Response contained an invalid expiry_time {expiry_time!r}: {e}"
+
+        return None
+
+    def _set_from_validated_data(self, data):
+        self.access_key = data['access_key']
+        self.secret_key = data['secret_key']
+        self.token = data['token']
+        self._staged_expiry_time = parse(data['expiry_time'])
+        self.account_id = data.get('account_id')
+        logger.debug(
+            "Retrieved credentials will expire at: %s",
+            self._staged_expiry_time,
+        )
+        self._normalize()
+
+    def _publish_refresh(self):
+        self._frozen_credentials = ReadOnlyCredentials(
+            self._access_key, self._secret_key, self._token, self._account_id
+        )
+        if self._staged_expiry_time is not None:
+            self._advisory_refresh_timeout = (
+                self._compute_advisory_refresh_timeout(
+                    self._staged_expiry_time
+                )
+            )
+            self._expiry_time = self._staged_expiry_time
+
+    def _handle_refresh_exception(self, error):
+        # Surface non-recoverable failures immediately because they require
+        # customer action rather than retry or backoff.
+        if self._is_nonrecoverable_refresh_error(error):
+            self._cache_nonrecoverable_error(error)
+            raise error
+        self._apply_pending_invalidation()
+        self._enter_refresh_backoff(error)
+
+    def _handle_invalid_refresh_response(self, error):
+        self._apply_pending_invalidation()
+        self._enter_refresh_backoff(error)
+
+    def _is_nonrecoverable_refresh_error(self, error):
+        # An exception can carry both markers when it subclasses an exception
+        # that is already non-recoverable. Check the narrower marker first so
+        # RefreshNonRecoverableError doesn't override it.
+        if isinstance(error, RefreshNonRecoverableWhenCredentialsExpiredError):
+            return self._is_expired() or self._credentials_rejected()
+        if isinstance(error, RefreshNonRecoverableError):
+            return True
+        if not isinstance(error, ClientError):
+            return False
+        error_codes = self._nonrecoverable_error_codes_by_method.get(
+            self.method
+        )
+        if error_codes is None:
+            return False
+        error_code = error.response.get('Error', {}).get('Code')
+        return error_code in error_codes
+
+    def _invalidate(self, access_key):
+        if access_key is None:
+            return
+        if not self._refresh_lock.acquire(False):
+            # If the lock is held, a refresh or another invalidation may be in
+            # progress. Don't block, but record the rejected key so an in-flight
+            # refresh can detect if it returns the same credentials. A rejection
+            # recorded after that refresh has checked the key doesn't affect it.
+            # The next rejected request invalidates the new credentials.
+            if self._access_key == access_key:
+                self._invalidated_access_key = access_key
+                self._invalidate_cached_provider_credentials(access_key)
+            return
+        try:
+            if self._access_key != access_key:
+                return
+            now = self._time_fetcher()
+            self._expiry_time = now
+            self._invalidated_access_key = access_key
+            self._cap_refresh_backoff(now)
+            self._invalidate_cached_provider_credentials(access_key)
+        finally:
+            self._refresh_lock.release()
+
+    def _invalidate_cached_provider_credentials(self, access_key):
+        if self._invalidate_provider_cache is None:
+            return
+        # If provider-cache invalidation fails, these credentials
+        # remain marked stale and eligible for refresh.
+        try:
+            self._invalidate_provider_cache(access_key)
+        except Exception:
+            logger.debug(
+                "Failed to invalidate provider cache during credential "
+                "invalidation.",
+                exc_info=True,
+            )
+
+
+class _DeferredResilientRefreshableCredentials(
+    _ResilientRefreshableCredentials
+):
+    """Refreshable credentials that don't require initial credentials and
+    use cached credentials when a refresh fails.
+    """
+
+    def __init__(
+        self,
+        refresh_using,
+        method,
+        time_fetcher=_local_now,
+        invalidate_provider_cache=None,
+        bypass_provider_cache=None,
+    ):
+        self._refresh_using = refresh_using
+        self._access_key = None
+        self._secret_key = None
+        self._token = None
+        self._account_id = None
+        self._expiry_time = None
+        self._staged_expiry_time = None
+        self._time_fetcher = time_fetcher
+        self._refresh_lock = threading.Lock()
+        self.method = method
+        self._frozen_credentials = None
+        self._advisory_refresh_timeout = None
+        self._init_refresh_failure_state(
+            invalidate_provider_cache, bypass_provider_cache
+        )
+
+    def refresh_needed(self, refresh_in=None):
+        if self._frozen_credentials is None:
+            return True
+        return super().refresh_needed(refresh_in)
+
+    # Before the first successful deferred fetch, there are no cached
+    # credentials to fall back to, so initial failures must be surfaced.
+    def _handle_refresh_exception(self, error):
+        if self._is_nonrecoverable_refresh_error(error):
+            return super()._handle_refresh_exception(error)
+        if self._frozen_credentials is None:
+            raise error
+        return super()._handle_refresh_exception(error)
+
+    def _handle_invalid_refresh_response(self, error):
+        if self._frozen_credentials is None:
+            raise CredentialRetrievalError(
+                provider=self.method, error_msg=str(error)
+            )
+        return super()._handle_invalid_refresh_response(error)
+
+
 class CachedCredentialFetcher:
     DEFAULT_EXPIRY_WINDOW_SECONDS = 60 * 15
+    _bypassed_access_key = None
 
     def __init__(self, cache=None, expiry_window_seconds=None):
         if cache is None:
@@ -669,6 +1185,7 @@ class CachedCredentialFetcher:
         if expiry_window_seconds is None:
             expiry_window_seconds = self.DEFAULT_EXPIRY_WINDOW_SECONDS
         self._expiry_window_seconds = expiry_window_seconds
+        self.feature_ids = set()
 
     def _create_cache_key(self):
         raise NotImplementedError('_create_cache_key()')
@@ -684,6 +1201,21 @@ class CachedCredentialFetcher:
     def fetch_credentials(self):
         return self._get_cached_credentials()
 
+    def _invalidate(self, access_key):
+        """Expire matching cached credentials so refresh fetches new ones."""
+        if access_key is None or self._cache_key not in self._cache:
+            return
+        cached = deepcopy(self._cache[self._cache_key])
+        cached_credentials = cached.get('Credentials', {})
+        if cached_credentials.get('AccessKeyId') != access_key:
+            return
+        cached_credentials['Expiration'] = _local_now()
+        self._cache[self._cache_key] = cached
+
+    def _bypass_cache(self, access_key):
+        # Force a refresh without expiring credentials in the shared cache.
+        self._bypassed_access_key = access_key
+
     def _get_cached_credentials(self):
         """Get up-to-date credentials.
 
@@ -694,21 +1226,31 @@ class CachedCredentialFetcher:
         if response is None:
             response = self._get_credentials()
             self._write_to_cache(response)
+            self._bypassed_access_key = None
         else:
             logger.debug("Credentials for role retrieved from cache.")
 
         creds = response['Credentials']
         expiration = _serialize_if_needed(creds['Expiration'], iso=True)
-        return {
+        credentials = {
             'access_key': creds['AccessKeyId'],
             'secret_key': creds['SecretAccessKey'],
             'token': creds['SessionToken'],
             'expiry_time': expiration,
+            'account_id': creds.get('AccountId'),
         }
+
+        return credentials
 
     def _load_from_cache(self):
         if self._cache_key in self._cache:
             creds = deepcopy(self._cache[self._cache_key])
+            access_key = creds['Credentials'].get('AccessKeyId')
+            if (
+                self._bypassed_access_key is not None
+                and access_key == self._bypassed_access_key
+            ):
+                return None
             if not self._is_expired(creds):
                 return creds
             else:
@@ -757,12 +1299,20 @@ class BaseAssumeRoleCredentialFetcher(CachedCredentialFetcher):
         self._assume_kwargs['RoleSessionName'] = self._role_session_name
         self._using_default_session_name = True
 
+    def _cache_key_args(self):
+        """Return the arguments that should participate in the cache key.
+
+        Subclasses can override this to include additional caller-provided
+        arguments.
+        """
+        return self._assume_kwargs
+
     def _create_cache_key(self):
         """Create a predictable cache key for the current configuration.
 
         The cache key is intended to be compatible with file names.
         """
-        args = deepcopy(self._assume_kwargs)
+        args = deepcopy(self._cache_key_args())
 
         # The role session name gets randomly generated, so we don't want it
         # in the hash.
@@ -778,6 +1328,15 @@ class BaseAssumeRoleCredentialFetcher(CachedCredentialFetcher):
         args = json.dumps(args, sort_keys=True)
         argument_hash = sha1(args.encode('utf-8')).hexdigest()
         return self._make_file_safe(argument_hash)
+
+    def _add_account_id_to_response(self, response):
+        role_arn = response.get('AssumedRoleUser', {}).get('Arn')
+        if ArnParser.is_arn(role_arn):
+            arn_parser = ArnParser()
+            account_id = arn_parser.parse_arn(role_arn)['account']
+            response['Credentials']['AccountId'] = account_id
+        else:
+            logger.debug("Unable to extract account ID from Arn: %s", role_arn)
 
 
 class AssumeRoleCredentialFetcher(BaseAssumeRoleCredentialFetcher):
@@ -837,9 +1396,12 @@ class AssumeRoleCredentialFetcher(BaseAssumeRoleCredentialFetcher):
 
     def _get_credentials(self):
         """Get credentials by calling assume role."""
+        register_feature_ids(self.feature_ids)
         kwargs = self._assume_role_kwargs()
         client = self._create_client()
-        return client.assume_role(**kwargs)
+        response = client.assume_role(**kwargs)
+        self._add_account_id_to_response(response)
+        return response
 
     def _assume_role_kwargs(self):
         """Get the arguments for assume role based on current configuration."""
@@ -910,6 +1472,7 @@ class AssumeRoleWithWebIdentityCredentialFetcher(
         :param expiry_window_seconds: The amount of time, in seconds,
         """
         self._web_identity_token_loader = web_identity_token_loader
+        self._web_identity_token = None
 
         super().__init__(
             client_creator,
@@ -919,20 +1482,36 @@ class AssumeRoleWithWebIdentityCredentialFetcher(
             expiry_window_seconds=expiry_window_seconds,
         )
 
+    def fetch_credentials(self):
+        # Load the token once per fetch and compute the cache key from it,
+        # so the key and the AssumeRoleWithWebIdentity call always use the
+        # same token even when the token file rotates between fetches.
+        self._web_identity_token = self._web_identity_token_loader()
+        self._cache_key = self._create_cache_key()
+        return super().fetch_credentials()
+
+    def _cache_key_args(self):
+        args = dict(self._assume_kwargs)
+        if self._web_identity_token is not None:
+            args['WebIdentityToken'] = self._web_identity_token
+        return args
+
     def _get_credentials(self):
         """Get credentials by calling assume role."""
+        register_feature_ids(self.feature_ids)
         kwargs = self._assume_role_kwargs()
         # Assume role with web identity does not require credentials other than
         # the token, explicitly configure the client to not sign requests.
         config = Config(signature_version=UNSIGNED)
         client = self._client_creator('sts', config=config)
-        return client.assume_role_with_web_identity(**kwargs)
+        response = client.assume_role_with_web_identity(**kwargs)
+        self._add_account_id_to_response(response)
+        return response
 
     def _assume_role_kwargs(self):
         """Get the arguments for assume role based on current configuration."""
         assume_role_kwargs = deepcopy(self._assume_kwargs)
-        identity_token = self._web_identity_token_loader()
-        assume_role_kwargs['WebIdentityToken'] = identity_token
+        assume_role_kwargs['WebIdentityToken'] = self._web_identity_token
 
         return assume_role_kwargs
 
@@ -960,7 +1539,7 @@ class CredentialProvider:
         environment, the network or wherever), returning ``True`` if they were
         found & loaded.
 
-        If not found, this method should return ``False``, indictating that the
+        If not found, this method should return ``False``, indicating that the
         ``CredentialResolver`` should fall back to the next available method.
 
         The default implementation does nothing, assuming the user has set the
@@ -997,7 +1576,9 @@ class ProcessProvider(CredentialProvider):
         if credential_process is None:
             return
 
+        register_feature_id('CREDENTIALS_PROFILE_PROCESS')
         creds_dict = self._retrieve_credentials_using(credential_process)
+        register_feature_id('CREDENTIALS_PROCESS')
         if creds_dict.get('expiry_time') is not None:
             return RefreshableCredentials.create_from_metadata(
                 creds_dict,
@@ -1010,6 +1591,7 @@ class ProcessProvider(CredentialProvider):
             secret_key=creds_dict['secret_key'],
             token=creds_dict.get('token'),
             method=self.METHOD,
+            account_id=creds_dict.get('account_id'),
         )
 
     def _retrieve_credentials_using(self, credential_process):
@@ -1040,6 +1622,7 @@ class ProcessProvider(CredentialProvider):
                 'secret_key': parsed['SecretAccessKey'],
                 'token': parsed.get('SessionToken'),
                 'expiry_time': parsed.get('Expiration'),
+                'account_id': self._get_account_id(parsed),
             }
         except KeyError as e:
             raise CredentialRetrievalError(
@@ -1049,12 +1632,20 @@ class ProcessProvider(CredentialProvider):
 
     @property
     def _credential_process(self):
+        return self.profile_config.get('credential_process')
+
+    @property
+    def profile_config(self):
         if self._loaded_config is None:
             self._loaded_config = self._load_config()
         profile_config = self._loaded_config.get('profiles', {}).get(
             self._profile_name, {}
         )
-        return profile_config.get('credential_process')
+        return profile_config
+
+    def _get_account_id(self, parsed):
+        account_id = parsed.get('AccountId')
+        return account_id or self.profile_config.get('aws_account_id')
 
 
 class InstanceMetadataProvider(CredentialProvider):
@@ -1065,25 +1656,60 @@ class InstanceMetadataProvider(CredentialProvider):
         self._role_fetcher = iam_role_fetcher
 
     def load(self):
-        fetcher = self._role_fetcher
+        retrieve_credentials = self._get_credential_retriever()
         # We do the first request, to see if we get useful data back.
         # If not, we'll pass & move on to whatever's next in the credential
         # chain.
-        metadata = fetcher.retrieve_iam_role_credentials()
+        metadata = retrieve_credentials()
         if not metadata:
             return None
+        _require_expiration(metadata['expiry_time'], self.METHOD, 'Expiration')
+        register_feature_id('CREDENTIALS_IMDS')
         logger.info(
             'Found credentials from IAM Role: %s', metadata['role_name']
         )
         # We manually set the data here, since we already made the request &
         # have it. When the expiry is hit, the credentials will auto-refresh
         # themselves.
-        creds = RefreshableCredentials.create_from_metadata(
+        creds = _ResilientRefreshableCredentials.create_from_metadata(
             metadata,
             method=self.METHOD,
-            refresh_using=fetcher.retrieve_iam_role_credentials,
+            refresh_using=self._get_refresh_callback(retrieve_credentials),
         )
         return creds
+
+    def _get_refresh_callback(self, retrieve_credentials):
+        if not self._uses_default_retrieve():
+            return retrieve_credentials
+
+        def refresh():
+            # Raise why IMDS credentials were unavailable, so the failed-refresh
+            # warning shows it.
+            credentials = retrieve_credentials()
+            reason = getattr(credentials, 'reason', None)
+            if not credentials and reason:
+                raise CredentialRetrievalError(
+                    provider=self.METHOD, error_msg=reason
+                )
+            return credentials
+
+        return refresh
+
+    def _get_credential_retriever(self):
+        fetcher = self._role_fetcher
+        if self._uses_default_retrieve():
+            # Skip the legacy expiration extension, since the resilient
+            # credentials provide static stability.
+            return fetcher._retrieve_iam_role_credentials
+        return fetcher.retrieve_iam_role_credentials
+
+    def _uses_default_retrieve(self):
+        # False if retrieve_iam_role_credentials is overridden or patched,
+        # so that behavior is respected.
+        retrieve = getattr(
+            self._role_fetcher, 'retrieve_iam_role_credentials', None
+        )
+        return getattr(retrieve, '__func__', None) is _DEFAULT_IMDS_RETRIEVE
 
 
 class EnvProvider(CredentialProvider):
@@ -1095,6 +1721,7 @@ class EnvProvider(CredentialProvider):
     # AWS_SESSION_TOKEN is what other AWS SDKs have standardized on.
     TOKENS = ['AWS_SECURITY_TOKEN', 'AWS_SESSION_TOKEN']
     EXPIRY_TIME = 'AWS_CREDENTIAL_EXPIRATION'
+    ACCOUNT_ID = 'AWS_ACCOUNT_ID'
 
     def __init__(self, environ=None, mapping=None):
         """
@@ -1104,8 +1731,12 @@ class EnvProvider(CredentialProvider):
         :param mapping: An optional mapping of variable names to
             environment variable names.  Use this if you want to
             change the mapping of access_key->AWS_ACCESS_KEY_ID, etc.
-            The dict can have up to 3 keys: ``access_key``, ``secret_key``,
-            ``session_token``.
+            The dict can have up to 5 keys:
+            * ``access_key``
+            * ``secret_key``
+            * ``token``
+            * ``expiry_time``
+            * ``account_id``
         """
         if environ is None:
             environ = os.environ
@@ -1121,6 +1752,7 @@ class EnvProvider(CredentialProvider):
             var_mapping['secret_key'] = self.SECRET_KEY
             var_mapping['token'] = self.TOKENS
             var_mapping['expiry_time'] = self.EXPIRY_TIME
+            var_mapping['account_id'] = self.ACCOUNT_ID
         else:
             var_mapping['access_key'] = mapping.get(
                 'access_key', self.ACCESS_KEY
@@ -1133,6 +1765,9 @@ class EnvProvider(CredentialProvider):
                 var_mapping['token'] = [var_mapping['token']]
             var_mapping['expiry_time'] = mapping.get(
                 'expiry_time', self.EXPIRY_TIME
+            )
+            var_mapping['account_id'] = mapping.get(
+                'account_id', self.ACCOUNT_ID
             )
         return var_mapping
 
@@ -1147,6 +1782,7 @@ class EnvProvider(CredentialProvider):
             logger.info('Found credentials in environment variables.')
             fetcher = self._create_credentials_fetcher()
             credentials = fetcher(require_expiry=False)
+            register_feature_id('CREDENTIALS_ENV_VARS')
 
             expiry_time = credentials['expiry_time']
             if expiry_time is not None:
@@ -1158,6 +1794,7 @@ class EnvProvider(CredentialProvider):
                     expiry_time,
                     refresh_using=fetcher,
                     method=self.METHOD,
+                    account_id=credentials['account_id'],
                 )
 
             return Credentials(
@@ -1165,6 +1802,7 @@ class EnvProvider(CredentialProvider):
                 credentials['secret_key'],
                 credentials['token'],
                 method=self.METHOD,
+                account_id=credentials['account_id'],
             )
         else:
             return None
@@ -1206,6 +1844,11 @@ class EnvProvider(CredentialProvider):
                 raise PartialCredentialsError(
                     provider=method, cred_var=mapping['expiry_time']
                 )
+
+            credentials['account_id'] = None
+            account_id = environ.get(mapping['account_id'], '')
+            if account_id:
+                credentials['account_id'] = account_id
 
             return credentials
 
@@ -1257,6 +1900,7 @@ class SharedCredentialProvider(CredentialProvider):
     # aws_security_token, but the SDKs are standardizing on aws_session_token
     # so we support both.
     TOKENS = ['aws_security_token', 'aws_session_token']
+    ACCOUNT_ID = 'aws_account_id'
 
     def __init__(self, creds_filename, profile_name=None, ini_parser=None):
         self._creds_filename = creds_filename
@@ -1283,14 +1927,23 @@ class SharedCredentialProvider(CredentialProvider):
                     config, self.ACCESS_KEY, self.SECRET_KEY
                 )
                 token = self._get_session_token(config)
+                account_id = self._get_account_id(config)
+                register_feature_id('CREDENTIALS_PROFILE')
                 return Credentials(
-                    access_key, secret_key, token, method=self.METHOD
+                    access_key,
+                    secret_key,
+                    token,
+                    method=self.METHOD,
+                    account_id=account_id,
                 )
 
     def _get_session_token(self, config):
         for token_envvar in self.TOKENS:
             if token_envvar in config:
                 return config[token_envvar]
+
+    def _get_account_id(self, config):
+        return config.get(self.ACCOUNT_ID)
 
 
 class ConfigProvider(CredentialProvider):
@@ -1305,6 +1958,7 @@ class ConfigProvider(CredentialProvider):
     # aws_security_token, but the SDKs are standardizing on aws_session_token
     # so we support both.
     TOKENS = ['aws_security_token', 'aws_session_token']
+    ACCOUNT_ID = 'aws_account_id'
 
     def __init__(self, config_filename, profile_name, config_parser=None):
         """
@@ -1341,8 +1995,14 @@ class ConfigProvider(CredentialProvider):
                     profile_config, self.ACCESS_KEY, self.SECRET_KEY
                 )
                 token = self._get_session_token(profile_config)
+                account_id = self._get_account_id(profile_config)
+                register_feature_id('CREDENTIALS_PROFILE')
                 return Credentials(
-                    access_key, secret_key, token, method=self.METHOD
+                    access_key,
+                    secret_key,
+                    token,
+                    method=self.METHOD,
+                    account_id=account_id,
                 )
         else:
             return None
@@ -1351,6 +2011,9 @@ class ConfigProvider(CredentialProvider):
         for token_name in self.TOKENS:
             if token_name in profile_config:
                 return profile_config[token_name]
+
+    def _get_account_id(self, config):
+        return config.get(self.ACCOUNT_ID)
 
 
 class BotoProvider(CredentialProvider):
@@ -1393,6 +2056,7 @@ class BotoProvider(CredentialProvider):
                     access_key, secret_key = self._extract_creds_from_mapping(
                         credentials, self.ACCESS_KEY, self.SECRET_KEY
                     )
+                    register_feature_id('CREDENTIALS_BOTO2_CONFIG_FILE')
                     return Credentials(
                         access_key, secret_key, method=self.METHOD
                     )
@@ -1412,6 +2076,11 @@ class AssumeRoleProvider(CredentialProvider):
     # remaining time left until the credentials expires is less than the
     # EXPIRY_WINDOW.
     EXPIRY_WINDOW_SECONDS = 60 * 15
+    NAMED_PROVIDER_FEATURE_MAP = {
+        'Ec2InstanceMetadata': 'CREDENTIALS_IMDS',
+        'Environment': 'CREDENTIALS_ENV_VARS',
+        'EcsContainer': 'CREDENTIALS_HTTP',
+    }
 
     def __init__(
         self,
@@ -1474,6 +2143,7 @@ class AssumeRoleProvider(CredentialProvider):
         self._credential_sourcer = credential_sourcer
         self._profile_provider_builder = profile_provider_builder
         self._visited_profiles = [self._profile_name]
+        self._feature_ids = set()
 
     def load(self):
         self._loaded_config = self._load_config()
@@ -1524,17 +2194,22 @@ class AssumeRoleProvider(CredentialProvider):
             mfa_prompter=self._prompter,
             cache=self.cache,
         )
+        fetcher.feature_ids = self._feature_ids.copy()
         refresher = fetcher.fetch_credentials
         if mfa_serial is not None:
             refresher = create_mfa_serial_refresher(refresher)
 
+        self._feature_ids.add('CREDENTIALS_STS_ASSUME_ROLE')
+        register_feature_ids(self._feature_ids)
         # The initial credentials are empty and the expiration time is set
         # to now so that we can delay the call to assume role until it is
         # strictly needed.
-        return DeferredRefreshableCredentials(
+        return _DeferredResilientRefreshableCredentials(
             method=self.METHOD,
             refresh_using=refresher,
             time_fetcher=_local_now,
+            invalidate_provider_cache=fetcher._invalidate,
+            bypass_provider_cache=fetcher._bypass_cache,
         )
 
     def _get_role_config(self, profile_name):
@@ -1656,26 +2331,28 @@ class AssumeRoleProvider(CredentialProvider):
     def _resolve_source_credentials(self, role_config, profile_name):
         credential_source = role_config.get('credential_source')
         if credential_source is not None:
+            self._feature_ids.add('CREDENTIALS_PROFILE_NAMED_PROVIDER')
             return self._resolve_credentials_from_source(
                 credential_source, profile_name
             )
 
         source_profile = role_config['source_profile']
         self._visited_profiles.append(source_profile)
+        self._feature_ids.add('CREDENTIALS_PROFILE_SOURCE_PROFILE')
         return self._resolve_credentials_from_profile(source_profile)
 
     def _resolve_credentials_from_profile(self, profile_name):
         profiles = self._loaded_config.get('profiles', {})
         profile = profiles[profile_name]
-
+        self._feature_ids.add('CREDENTIALS_PROFILE')
         if (
             self._has_static_credentials(profile)
             and not self._profile_provider_builder
         ):
             # This is only here for backwards compatibility. If this provider
             # isn't given a profile provider builder we still want to be able
-            # handle the basic static credential case as we would before the
-            # provile provider builder parameter was added.
+            # to handle the basic static credential case as we would before the
+            # profile provider builder parameter was added.
             return self._resolve_static_credentials_from_profile(profile)
         elif self._has_static_credentials(
             profile
@@ -1723,6 +2400,11 @@ class AssumeRoleProvider(CredentialProvider):
                     f'in profile {profile_name}'
                 ),
             )
+        named_provider_feature_id = self.NAMED_PROVIDER_FEATURE_MAP.get(
+            credential_source
+        )
+        if named_provider_feature_id:
+            self._feature_ids.add(named_provider_feature_id)
         return credentials
 
 
@@ -1753,6 +2435,7 @@ class AssumeRoleWithWebIdentityProvider(CredentialProvider):
         if token_loader_cls is None:
             token_loader_cls = FileWebIdentityTokenLoader
         self._token_loader_cls = token_loader_cls
+        self._feature_ids = set()
 
     def load(self):
         return self._assume_role_with_web_identity()
@@ -1775,8 +2458,15 @@ class AssumeRoleWithWebIdentityProvider(CredentialProvider):
     def _get_config(self, key):
         env_value = self._get_env_config(key)
         if env_value is not None:
+            self._feature_ids.add('CREDENTIALS_ENV_VARS_STS_WEB_ID_TOKEN')
             return env_value
-        return self._get_profile_config(key)
+
+        config_value = self._get_profile_config(key)
+        if config_value is not None:
+            self._feature_ids.add('CREDENTIALS_PROFILE_STS_WEB_ID_TOKEN')
+            return config_value
+
+        return None
 
     def _assume_role_with_web_identity(self):
         token_path = self._get_config('web_identity_token_file')
@@ -1806,12 +2496,19 @@ class AssumeRoleWithWebIdentityProvider(CredentialProvider):
             extra_args=extra_args,
             cache=self.cache,
         )
+        fetcher.feature_ids = self._feature_ids.copy()
+
+        self._feature_ids.add('CREDENTIALS_STS_ASSUME_ROLE_WEB_ID')
+        register_feature_ids(self._feature_ids)
         # The initial credentials are empty and the expiration time is set
         # to now so that we can delay the call to assume role until it is
         # strictly needed.
-        return DeferredRefreshableCredentials(
+        return _DeferredResilientRefreshableCredentials(
             method=self.METHOD,
             refresh_using=fetcher.fetch_credentials,
+            time_fetcher=_local_now,
+            invalidate_provider_cache=fetcher._invalidate,
+            bypass_provider_cache=fetcher._bypass_cache,
         )
 
 
@@ -1932,13 +2629,14 @@ class ContainerProvider(CredentialProvider):
             full_uri = self._environ[self.ENV_VAR_FULL]
         fetcher = self._create_fetcher(full_uri)
         creds = fetcher()
-        return RefreshableCredentials(
+        return _ResilientRefreshableCredentials(
             access_key=creds['access_key'],
             secret_key=creds['secret_key'],
             token=creds['token'],
             method=self.METHOD,
             expiry_time=_parse_if_needed(creds['expiry_time']),
             refresh_using=fetcher,
+            account_id=creds.get('account_id'),
         )
 
     def _build_headers(self):
@@ -1964,6 +2662,7 @@ class ContainerProvider(CredentialProvider):
                 response = self._fetcher.retrieve_full_uri(
                     full_uri, headers=headers
                 )
+                register_feature_id('CREDENTIALS_HTTP')
             except MetadataRetrievalError as e:
                 logger.debug(
                     "Error retrieving container metadata: %s", e, exc_info=True
@@ -1975,7 +2674,10 @@ class ContainerProvider(CredentialProvider):
                 'access_key': response['AccessKeyId'],
                 'secret_key': response['SecretAccessKey'],
                 'token': response['Token'],
-                'expiry_time': response['Expiration'],
+                'expiry_time': _require_expiration(
+                    response.get('Expiration'), self.METHOD, 'Expiration'
+                ),
+                'account_id': response.get('AccountId'),
             }
 
         return fetch_creds
@@ -2084,6 +2786,17 @@ class CredentialResolver:
         return None
 
 
+class _ExpiredLegacySSOTokenError(
+    UnauthorizedSSOTokenError, RefreshNonRecoverableWhenCredentialsExpiredError
+):
+    """The cached SSO token for a legacy SSO profile has expired.
+
+    UnauthorizedSSOTokenError is also raised when the service rejects the
+    token, which stays non-recoverable. This subclass lets an expired token be
+    recoverable while the cached credentials are valid.
+    """
+
+
 class SSOCredentialFetcher(CachedCredentialFetcher):
     _UTC_DATE_FORMAT = '%Y-%m-%dT%H:%M:%SZ'
 
@@ -2099,6 +2812,7 @@ class SSOCredentialFetcher(CachedCredentialFetcher):
         expiry_window_seconds=None,
         token_provider=None,
         sso_session_name=None,
+        time_fetcher=_local_now,
     ):
         self._client_creator = client_creator
         self._sso_region = sso_region
@@ -2108,6 +2822,7 @@ class SSOCredentialFetcher(CachedCredentialFetcher):
         self._token_loader = token_loader
         self._token_provider = token_provider
         self._sso_session_name = sso_session_name
+        self._time_fetcher = time_fetcher
         super().__init__(cache, expiry_window_seconds)
 
     def _create_cache_key(self):
@@ -2149,7 +2864,20 @@ class SSOCredentialFetcher(CachedCredentialFetcher):
             initial_token_data = self._token_provider.load_token()
             token = initial_token_data.get_frozen_token().token
         else:
-            token = self._token_loader(self._start_url)['accessToken']
+            token_dict = self._token_loader(self._start_url)
+            token = token_dict['accessToken']
+
+            # raise an UnauthorizedSSOTokenError if the loaded legacy token
+            # is expired to save a call to GetRoleCredentials with an
+            # expired token.
+            expiration = dateutil.parser.parse(token_dict['expiresAt'])
+            remaining = total_seconds(expiration - self._time_fetcher())
+            if remaining <= 0:
+                logger.info(
+                    "Unable to refresh SSO token: token expired and refresh "
+                    "requires an sso_session configuration"
+                )
+                raise _ExpiredLegacySSOTokenError()
 
         kwargs = {
             'roleName': self._role_name,
@@ -2157,6 +2885,7 @@ class SSOCredentialFetcher(CachedCredentialFetcher):
             'accessToken': token,
         }
         try:
+            register_feature_ids(self.feature_ids)
             response = client.get_role_credentials(**kwargs)
         except client.exceptions.UnauthorizedException:
             raise UnauthorizedSSOTokenError()
@@ -2168,7 +2897,14 @@ class SSOCredentialFetcher(CachedCredentialFetcher):
                 'AccessKeyId': credentials['accessKeyId'],
                 'SecretAccessKey': credentials['secretAccessKey'],
                 'SessionToken': credentials['sessionToken'],
-                'Expiration': self._parse_timestamp(credentials['expiration']),
+                'Expiration': self._parse_timestamp(
+                    _require_expiration(
+                        credentials.get('expiration'),
+                        SSOProvider.METHOD,
+                        'expiration',
+                    )
+                ),
+                'AccountId': self._account_id,
             },
         }
         return credentials
@@ -2211,6 +2947,7 @@ class SSOProvider(CredentialProvider):
         self._load_config = load_config
         self._client_creator = client_creator
         self._profile_name = profile_name
+        self._feature_ids = set()
 
     def _load_sso_config(self):
         loaded_config = self._load_config()
@@ -2285,13 +3022,382 @@ class SSOProvider(CredentialProvider):
             'token_loader': SSOTokenLoader(cache=self._token_cache),
             'cache': self.cache,
         }
-        if 'sso_session' in sso_config:
+        sso_session_in_config = 'sso_session' in sso_config
+        if sso_session_in_config:
             fetcher_kwargs['sso_session_name'] = sso_config['sso_session']
             fetcher_kwargs['token_provider'] = self._token_provider
+            self._feature_ids.add('CREDENTIALS_PROFILE_SSO')
+        else:
+            self._feature_ids.add('CREDENTIALS_PROFILE_SSO_LEGACY')
 
         sso_fetcher = SSOCredentialFetcher(**fetcher_kwargs)
+        sso_fetcher.feature_ids = self._feature_ids.copy()
 
-        return DeferredRefreshableCredentials(
+        if sso_session_in_config:
+            self._feature_ids.add('CREDENTIALS_SSO')
+        else:
+            self._feature_ids.add('CREDENTIALS_SSO_LEGACY')
+
+        register_feature_ids(self._feature_ids)
+        return _DeferredResilientRefreshableCredentials(
             method=self.METHOD,
             refresh_using=sso_fetcher.fetch_credentials,
+            time_fetcher=_local_now,
+            invalidate_provider_cache=sso_fetcher._invalidate,
+            bypass_provider_cache=sso_fetcher._bypass_cache,
+        )
+
+
+def _base64_url_encode_no_padding(data):
+    return base64.urlsafe_b64encode(data).rstrip(b'=').decode('ascii')
+
+
+def _build_dpop_header(private_key, uri, uid=None, ts=None):
+    if EC is None:
+        raise MissingDependencyException(
+            msg=(
+                "This operation requires an additional dependency. You"
+                " will need to pip install \"botocore[crt]\" before proceeding."
+            )
+        )
+    x, y = private_key.get_public_coords()
+    jwk = {
+        "kty": "EC",
+        "x": _base64_url_encode_no_padding(x),
+        "y": _base64_url_encode_no_padding(y),
+        "crv": "P-256",
+    }
+
+    header = {
+        "typ": "dpop+jwt",
+        "alg": "ES256",
+        "jwk": jwk,
+    }
+
+    payload = {
+        "htm": "POST",
+        "htu": uri,
+        "iat": ts or int(time.time()),
+        "jti": uid or str(uuid.uuid4()),
+    }
+    header_b64 = _base64_url_encode_no_padding(
+        json.dumps(header, separators=(',', ':')).encode()
+    )
+    payload_b64 = _base64_url_encode_no_padding(
+        json.dumps(payload, separators=(',', ':')).encode()
+    )
+    signing_input = f"{header_b64}.{payload_b64}".encode()
+    signature = private_key.sign(sha256(signing_input).digest())
+    signature_bytes = EC.decode_der_signature_to_padded_pair(
+        signature, pad_to=32
+    )
+    signature_b64 = _base64_url_encode_no_padding(signature_bytes)
+
+    return f"{header_b64}.{payload_b64}.{signature_b64}"
+
+
+def _build_add_dpop_header_handler(private_key):
+    """Builds a before-call handler for calculating and setting the DPoP header"""
+
+    def _add_dpop_header_handler(**kwargs):
+        kwargs['params']['headers']['DPoP'] = _build_dpop_header(
+            private_key, kwargs['params']['url']
+        )
+
+    return _add_dpop_header_handler
+
+
+class LoginCredentialFetcher:
+    """
+    Converts login access tokens from the cached token to
+    credentials, and supports refreshing them.
+    """
+
+    _REFRESH_THRESHOLD = 5 * 60
+    _REQUIRED_TOKEN_FIELDS = (
+        'accessToken',
+        'refreshToken',
+        'dpopKey',
+        'clientId',
+    )
+    _MALFORMED_TOKEN_MESSAGE = (
+        'Failed to load access token from token cache, the cached token is '
+        "malformed. Please reauthenticate with 'aws login'."
+    )
+
+    def __init__(
+        self,
+        session_name,
+        token_loader,
+        client_creator,
+        time_fetcher=_local_now,
+        feature_ids=None,
+    ):
+        self._session_name = session_name
+        self._token_loader = token_loader
+        self._client_creator = client_creator
+        self._time_fetcher = time_fetcher
+        if feature_ids is None:
+            feature_ids = set()
+        self.feature_ids = feature_ids
+        self._invalidated_access_key = None
+
+    def _invalidate(self, access_key):
+        # Refresh if the token cache still contains the credentials we're using.
+        # Reuse fresh credentials if another process has already refreshed them.
+        self._invalidated_access_key = access_key
+
+    def load_cached_credentials(self):
+        """Loads cached credentials without checking their expiry."""
+        token = self._load_token()
+        return self._token_to_credentials(token)
+
+    def refresh_credentials(self):
+        """Refreshes login credentials, including saving them to the cache."""
+        if self.feature_ids:
+            register_feature_ids(self.feature_ids)
+        # Reload the token from disk, we need the refresh info
+        token = self._load_token(LoginInvalidCachedTokenError)
+        private_key = self._load_private_key(
+            token, LoginInvalidCachedTokenError
+        )
+
+        # Check if token has already been refreshed and is still valid
+        if (
+            token
+            and 'accessToken' in token
+            and 'expiresAt' in token['accessToken']
+        ):
+            expiry_time = _parse_if_needed(token['accessToken']['expiresAt'])
+            remaining_time = total_seconds(expiry_time - self._time_fetcher())
+            # Reuse the cached token unless it holds invalidated credentials.
+            invalidated = (
+                self._invalidated_access_key is not None
+                and token['accessToken'].get('accessKeyId')
+                == self._invalidated_access_key
+            )
+            if remaining_time > self._REFRESH_THRESHOLD and not invalidated:
+                return self._token_to_credentials(token)
+
+        config = botocore.config.Config(
+            signature_version=botocore.UNSIGNED,
+        )
+        client_kwargs = {'config': config}
+        # The token's signInRegion overrides the configured region.
+        # Tokens from older logins do not have it.
+        sign_in_region = token.get('signInRegion')
+        if sign_in_region:
+            client_kwargs['region_name'] = sign_in_region
+        client = self._client_creator('signin', **client_kwargs)
+
+        client.meta.events.register(
+            'before-call.signin.CreateOAuth2Token',
+            _build_add_dpop_header_handler(private_key),
+        )
+
+        try:
+            response = client.create_o_auth2_token(
+                tokenInput={
+                    'clientId': token['clientId'],
+                    'refreshToken': token['refreshToken'],
+                    'grantType': 'refresh_token',
+                },
+            )
+        except client.exceptions.AccessDeniedException as e:
+            error_type = e.response.get('error', '')
+            if error_type in ('TOKEN_EXPIRED', 'USER_CREDENTIALS_CHANGED'):
+                raise LoginRefreshRequired() from e
+            elif error_type == 'INSUFFICIENT_PERMISSIONS':
+                raise LoginInsufficientPermissions() from e
+            raise LoginError() from e
+
+        if response is None or 'tokenOutput' not in response:
+            raise LoginTokenLoadError(
+                error_msg=(
+                    "Unable to refresh access token due to an invalid service response. "
+                    "Please try running 'aws login' again. If the issue persists, there "
+                    "may be a temporary signin service problem."
+                )
+            )
+
+        output = response.get('tokenOutput')
+
+        expires_timestamp = self._time_fetcher().astimezone(
+            tzutc()
+        ) + datetime.timedelta(seconds=output['expiresIn'])
+
+        # Overwrite token with refreshed fields
+        token.update(
+            {
+                'accessToken': {
+                    'accessKeyId': output['accessToken']['accessKeyId'],
+                    'secretAccessKey': output['accessToken'][
+                        'secretAccessKey'
+                    ],
+                    'sessionToken': output['accessToken']['sessionToken'],
+                    'accountId': token['accessToken']['accountId'],
+                    'expiresAt': expires_timestamp.strftime(
+                        '%Y-%m-%dT%H:%M:%SZ'
+                    ),
+                },
+                'refreshToken': output['refreshToken'],
+            }
+        )
+        self._token_loader.save_token(self._session_name, token)
+        self._invalidated_access_key = None
+
+        return self._token_to_credentials(token)
+
+    def _load_token(self, error_cls=LoginTokenLoadError):
+        try:
+            token = self._token_loader.load_token(self._session_name)
+        except KeyError:
+            # The cache raises KeyError when the file isn't valid JSON.
+            raise error_cls(error_msg=self._MALFORMED_TOKEN_MESSAGE)
+
+        if token is None:
+            raise error_cls(
+                error_msg='Unable to load a existing login session for session '
+                f'{self._session_name}. Please reauthenticate with '
+                "'aws login'.",
+            )
+
+        if not isinstance(token, dict):
+            raise error_cls(error_msg=self._MALFORMED_TOKEN_MESSAGE)
+
+        missing_fields = [
+            key for key in self._REQUIRED_TOKEN_FIELDS if key not in token
+        ]
+        if missing_fields:
+            raise error_cls(
+                error_msg=f'Failed to load access token from token cache, missing required fields: {", ".join(missing_fields)}.'
+            )
+
+        try:
+            # Reading the credentials and their expiration fails on a
+            # malformed token.
+            _parse_if_needed(self._token_to_credentials(token)['expiry_time'])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            raise error_cls(error_msg=self._MALFORMED_TOKEN_MESSAGE)
+
+        return token
+
+    @staticmethod
+    def _token_to_credentials(token):
+        return {
+            'access_key': token['accessToken']['accessKeyId'],
+            'secret_key': token['accessToken']['secretAccessKey'],
+            'token': token['accessToken']['sessionToken'],
+            'expiry_time': token['accessToken']['expiresAt'],
+            'account_id': token['accessToken']['accountId'],
+        }
+
+    @staticmethod
+    def _load_private_key(token, error_cls=LoginTokenLoadError):
+        if 'dpopKey' not in token:
+            raise error_cls(error_msg='Private key not found in cached token.')
+
+        # Remove the PEM header and footer lines
+        lines = token['dpopKey'].splitlines()
+        content_lines = [
+            line
+            for line in lines
+            if not line.startswith('-----BEGIN')
+            and not line.startswith('-----END')
+        ]
+
+        # strip should handle the optional newline at the end as well
+        contents = ''.join(content_lines).strip()
+
+        try:
+            return EC.new_key_from_der_data(base64.b64decode(contents))
+        # CRT raises RuntimeError for data that decodes but isn't a key.
+        except (ValueError, RuntimeError) as e:
+            raise error_cls(
+                error_msg='Unable to load private key from cached token.'
+            ) from e
+
+
+class LoginProvider(CredentialProvider):
+    METHOD = 'login'
+    # The credentials object that caches errors isn't created until the token
+    # loads, so a token load error is cached here for 1 to 5 seconds instead.
+    _cached_load_error = None
+    _cached_load_error_expires_at = None
+
+    def __init__(
+        self,
+        load_config,
+        client_creator,
+        profile_name,
+        token_cache=None,
+    ):
+        super().__init__()
+        if token_cache is None:
+            token_cache = JSONFileCache(get_login_token_cache_directory())
+        self._token_cache = token_cache
+
+        self._load_config = load_config
+        self._client_creator = client_creator
+        self._profile_name = profile_name
+        self._feature_ids = {'CREDENTIALS_PROFILE_LOGIN', 'CREDENTIALS_LOGIN'}
+
+    def load(self):
+        loaded_config = self._load_config()
+        profiles = loaded_config.get('profiles', {})
+        profile_config = profiles.get(self._profile_name, {})
+
+        if 'login_session' not in profile_config:
+            return None
+
+        if (
+            self._cached_load_error is not None
+            and _local_now() < self._cached_load_error_expires_at
+        ):
+            raise self._cached_load_error
+
+        if EC is None:
+            raise MissingDependencyException(
+                msg=(
+                    "Using the login credential provider requires an "
+                    "additional dependency. You will need to pip install "
+                    "\"botocore[crt]\" before proceeding."
+                )
+            )
+
+        fetcher = LoginCredentialFetcher(
+            session_name=profile_config['login_session'],
+            token_loader=LoginTokenLoader(self._token_cache),
+            client_creator=self._client_creator,
+            time_fetcher=_local_now,
+            feature_ids=self._feature_ids,
+        )
+
+        register_feature_ids(self._feature_ids)
+
+        # Return the current cached credentials initially,
+        # regardless if they're expired
+        try:
+            cached_credentials = fetcher.load_cached_credentials()
+        except LoginTokenLoadError as e:
+            self._cache_load_error(e)
+            raise
+
+        return _ResilientRefreshableCredentials(
+            access_key=cached_credentials['access_key'],
+            secret_key=cached_credentials['secret_key'],
+            token=cached_credentials['token'],
+            expiry_time=_parse_if_needed(cached_credentials['expiry_time']),
+            account_id=cached_credentials['account_id'],
+            method=self.METHOD,
+            refresh_using=fetcher.refresh_credentials,
+            time_fetcher=_local_now,
+            invalidate_provider_cache=fetcher._invalidate,
+            bypass_provider_cache=fetcher._invalidate,
+        )
+
+    def _cache_load_error(self, error):
+        self._cached_load_error = error
+        self._cached_load_error_expires_at = _local_now() + datetime.timedelta(
+            seconds=_nonrecoverable_error_cache_ttl()
         )

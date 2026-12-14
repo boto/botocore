@@ -1,6 +1,8 @@
 import socket
+from concurrent.futures import CancelledError
 
 import pytest
+from urllib3 import Timeout
 from urllib3.exceptions import NewConnectionError, ProtocolError, ProxyError
 
 from botocore.awsrequest import (
@@ -14,6 +16,7 @@ from botocore.exceptions import (
     ProxyConnectionError,
 )
 from botocore.httpsession import (
+    BUFFER_SIZE,
     ProxyConfiguration,
     URLLib3Session,
     get_cert_path,
@@ -129,7 +132,12 @@ class TestURLLib3Session(unittest.TestCase):
         self.proxy_patch.stop()
 
     def assert_request_sent(
-        self, headers=None, body=None, url='/', chunked=False
+        self,
+        headers=None,
+        body=None,
+        url='/',
+        chunked=False,
+        enforce_content_length=True,
     ):
         if headers is None:
             headers = {}
@@ -144,6 +152,7 @@ class TestURLLib3Session(unittest.TestCase):
             preload_content=False,
             decode_content=False,
             chunked=chunked,
+            enforce_content_length=enforce_content_length,
         )
 
     def _assert_manager_call(self, manager, *assert_args, **assert_kwargs):
@@ -155,6 +164,8 @@ class TestURLLib3Session(unittest.TestCase):
             'cert_file': None,
             'key_file': None,
         }
+        if BUFFER_SIZE:
+            call_kwargs['blocksize'] = BUFFER_SIZE
         call_kwargs.update(assert_kwargs)
         manager.assert_called_with(*assert_args, **call_kwargs)
 
@@ -376,11 +387,47 @@ class TestURLLib3Session(unittest.TestCase):
         self.assert_request_sent()
         self.response.stream.assert_called_once_with()
 
+    def test_no_timeout_kwarg_without_context_override(self):
+        session = URLLib3Session(timeout=(10, 20))
+        session.send(self.request.prepare())
+        # assert_request_sent asserts the exact set of kwargs, so this
+        # also verifies that no timeout kwarg was passed to urlopen.
+        self.assert_request_sent()
+        call_kwargs = self.connection.urlopen.call_args[1]
+        self.assertNotIn('timeout', call_kwargs)
+
+    def test_context_read_timeout_overrides_read_timeout(self):
+        session = URLLib3Session(timeout=(10, 20))
+        self.request.context['read_timeout'] = 300
+        session.send(self.request.prepare())
+        timeout = self.connection.urlopen.call_args[1]['timeout']
+        self.assertIsInstance(timeout, Timeout)
+        self.assertEqual(timeout.connect_timeout, 10)
+        self.assertEqual(timeout.read_timeout, 300)
+
+    def test_context_read_timeout_with_scalar_session_timeout(self):
+        session = URLLib3Session(timeout=10)
+        self.request.context['read_timeout'] = 300
+        session.send(self.request.prepare())
+        timeout = self.connection.urlopen.call_args[1]['timeout']
+        self.assertIsInstance(timeout, Timeout)
+        self.assertEqual(timeout.connect_timeout, 10)
+        self.assertEqual(timeout.read_timeout, 300)
+
+    def test_send_no_context_attribute(self):
+        # Request objects that don't have a context attribute should
+        # still be sendable and use the session's default timeout.
+        prepared_request = self.request.prepare()
+        del prepared_request.context
+        session = URLLib3Session()
+        session.send(prepared_request)
+        self.assert_request_sent()
+
     def test_basic_streaming_request(self):
         session = URLLib3Session()
         self.request.stream_output = True
         session.send(self.request.prepare())
-        self.assert_request_sent()
+        self.assert_request_sent(enforce_content_length=False)
         self.response.stream.assert_not_called()
 
     def test_basic_https_request(self):
@@ -461,6 +508,12 @@ class TestURLLib3Session(unittest.TestCase):
         error = ProtocolError(None)
         with pytest.raises(ConnectionClosedError):
             self.make_request_with_error(error)
+
+    def test_catches_cancelled_error(self):
+        self.connection.urlopen.side_effect = CancelledError()
+        session = URLLib3Session()
+        with pytest.raises(CancelledError):
+            session.send(self.request.prepare())
 
     def test_catches_proxy_error(self):
         self.connection.urlopen.side_effect = ProxyError('test', None)

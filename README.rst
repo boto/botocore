@@ -13,9 +13,10 @@ Botocore is maintained and published by `Amazon Web Services`_.
 Notices
 -------
 
-On 2023-12-13, support was dropped for Python 3.7. This follows the
-Python Software Foundation `end of support <https://www.python.org/dev/peps/pep-0537/#lifespan>`__
-for the runtime which occurred on 2023-06-27.
+On 2026-04-29, support for Python 3.9 ended for Botocore. This follows the
+Python Software Foundation `end of support <https://peps.python.org/pep-0596/#lifespan>`__
+for the runtime which occurred on 2025-10-31.
+
 For more information, see this `blog post <https://aws.amazon.com/blogs/developer/python-support-policy-updates-for-aws-sdks-and-tools/>`__.
 
 .. _`Amazon Web Services`: https://aws.amazon.com/what-is-aws/
@@ -37,11 +38,11 @@ Assuming that you have Python and ``virtualenv`` installed, set up your environm
 
     $ git clone https://github.com/boto/botocore.git
     $ cd botocore
-    $ virtualenv venv
+    $ python -m venv .venv
     ...
-    $ . venv/bin/activate
-    $ pip install -r requirements.txt
-    $ pip install -e .
+    $ source .venv/bin/activate
+    $ python -m pip install -r requirements.txt
+    $ python -m pip install -e .
 
 .. code-block:: sh
 
@@ -66,7 +67,7 @@ Then, set up a default region (in e.g. ``~/.aws/config``):
    [default]
    region=us-east-1
 
-Other credentials configuration method can be found `here <https://boto3.amazonaws.com/v1/documentation/api/latest/guide/credentials.html>`__
+Other credentials configuration method can be found `here <https://docs.aws.amazon.com/boto3/latest/guide/credentials.html>`__
 
 Then, from a Python interpreter:
 

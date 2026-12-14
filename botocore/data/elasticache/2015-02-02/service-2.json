@@ -40,9 +40,11 @@
         {"shape":"ServerlessCacheSnapshotNotFoundFault"},
         {"shape":"InvalidServerlessCacheSnapshotStateFault"},
         {"shape":"TagQuotaPerResourceExceeded"},
-        {"shape":"InvalidARNFault"}
+        {"shape":"InvalidARNFault"},
+        {"shape":"InvalidParameterValueException"},
+        {"shape":"GlobalReplicationGroupNotFoundFault"}
       ],
-      "documentation":"<p>A tag is a key-value pair where the key and value are case-sensitive. You can use tags to categorize and track all your ElastiCache resources, with the exception of global replication group. When you add or remove tags on replication groups, those actions will be replicated to all nodes in the replication group. For more information, see <a href=\"http://docs.aws.amazon.com/AmazonElastiCache/latest/dg/IAM.ResourceLevelPermissions.html\">Resource-level permissions</a>.</p> <p> For example, you can use cost-allocation tags to your ElastiCache resources, Amazon generates a cost allocation report as a comma-separated value (CSV) file with your usage and costs aggregated by your tags. You can apply tags that represent business categories (such as cost centers, application names, or owners) to organize your costs across multiple services.</p> <p>For more information, see <a href=\"https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Tagging.html\">Using Cost Allocation Tags in Amazon ElastiCache</a> in the <i>ElastiCache User Guide</i>.</p>"
+      "documentation":"<p>A tag is a key-value pair where the key and value are case-sensitive. You can use tags to categorize and track all your ElastiCache resources. When you add or remove tags on replication groups, those actions will be replicated to all nodes in the replication group. For more information, see <a href=\"http://docs.aws.amazon.com/AmazonElastiCache/latest/dg/IAM.ResourceLevelPermissions.html\">Resource-level permissions</a>.</p> <p> For example, you can use cost-allocation tags to your ElastiCache resources, Amazon generates a cost allocation report as a comma-separated value (CSV) file with your usage and costs aggregated by your tags. You can apply tags that represent business categories (such as cost centers, application names, or owners) to organize your costs across multiple services.</p> <p>For more information, see <a href=\"https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Tagging.html\">Using Cost Allocation Tags in Amazon ElastiCache</a> in the <i>ElastiCache User Guide</i>.</p>"
     },
     "AuthorizeCacheSecurityGroupIngress":{
       "name":"AuthorizeCacheSecurityGroupIngress",
@@ -112,9 +114,16 @@
       "errors":[
         {"shape":"ReplicationGroupNotFoundFault"},
         {"shape":"InvalidReplicationGroupStateFault"},
-        {"shape":"ReplicationGroupNotUnderMigrationFault"}
+        {"shape":"ReplicationGroupNotUnderMigrationFault"},
+        {"shape":"InvalidCacheClusterStateFault"},
+        {"shape":"InvalidParameterValueException"},
+        {"shape":"InvalidParameterCombinationException"},
+        {"shape":"ServerlessCacheNotFoundFault"},
+        {"shape":"InvalidServerlessCacheStateFault"},
+        {"shape":"ServerlessCacheNotUnderMigrationFault"},
+        {"shape":"MigrationHealthFault"}
       ],
-      "documentation":"<p>Complete the migration of data.</p>"
+      "documentation":"<p>Completes the migration of data.</p>"
     },
     "CopyServerlessCacheSnapshot":{
       "name":"CopyServerlessCacheSnapshot",
@@ -268,6 +277,7 @@
         {"shape":"InvalidReplicationGroupStateFault"},
         {"shape":"GlobalReplicationGroupAlreadyExistsFault"},
         {"shape":"ServiceLinkedRoleNotFoundFault"},
+        {"shape":"TagQuotaPerResourceExceeded"},
         {"shape":"InvalidParameterValueException"}
       ],
       "documentation":"<p>Global Datastore offers fully managed, fast, reliable and secure cross-region replication. Using Global Datastore with Valkey or Redis OSS, you can create cross-region read replica clusters for ElastiCache to enable low-latency reads and disaster recovery across regions. For more information, see <a href=\"https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Redis-Global-Datastore.html\">Replication Across Regions Using Global Datastore</a>. </p> <ul> <li> <p>The <b>GlobalReplicationGroupIdSuffix</b> is the name of the Global datastore.</p> </li> <li> <p>The <b>PrimaryReplicationGroupId</b> represents the name of the primary cluster that accepts writes and will replicate updates to the secondary cluster.</p> </li> </ul>"
@@ -400,7 +410,7 @@
         {"shape":"InvalidParameterCombinationException"},
         {"shape":"TagQuotaPerResourceExceeded"}
       ],
-      "documentation":"<p>For Valkey engine version 7.2 onwards and Redis OSS 6.0 and onwards: Creates a user. For more information, see <a href=\"http://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Clusters.RBAC.html\">Using Role Based Access Control (RBAC)</a>.</p>"
+      "documentation":"<p>For Valkey engine version 7.2 onwards and Redis OSS 6.0 to 7.1: Creates a user. For more information, see <a href=\"http://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Clusters.RBAC.html\">Using Role Based Access Control (RBAC)</a>.</p>"
     },
     "CreateUserGroup":{
       "name":"CreateUserGroup",
@@ -423,7 +433,7 @@
         {"shape":"InvalidParameterValueException"},
         {"shape":"TagQuotaPerResourceExceeded"}
       ],
-      "documentation":"<p>For Valkey engine version 7.2 onwards and Redis OSS 6.0 onwards: Creates a user group. For more information, see <a href=\"http://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Clusters.RBAC.html\">Using Role Based Access Control (RBAC)</a> </p>"
+      "documentation":"<p>For Valkey engine version 7.2 onwards and Redis OSS 6.0 to 7.1: Creates a user group. For more information, see <a href=\"http://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Clusters.RBAC.html\">Using Role Based Access Control (RBAC)</a> </p>"
     },
     "DecreaseNodeGroupsInGlobalReplicationGroup":{
       "name":"DecreaseNodeGroupsInGlobalReplicationGroup",
@@ -1156,9 +1166,11 @@
         {"shape":"InvalidServerlessCacheStateFault"},
         {"shape":"ServerlessCacheSnapshotNotFoundFault"},
         {"shape":"InvalidServerlessCacheSnapshotStateFault"},
-        {"shape":"InvalidARNFault"}
+        {"shape":"InvalidARNFault"},
+        {"shape":"InvalidParameterValueException"},
+        {"shape":"GlobalReplicationGroupNotFoundFault"}
       ],
-      "documentation":"<p>Lists all tags currently on a named resource.</p> <p> A tag is a key-value pair where the key and value are case-sensitive. You can use tags to categorize and track all your ElastiCache resources, with the exception of global replication group. When you add or remove tags on replication groups, those actions will be replicated to all nodes in the replication group. For more information, see <a href=\"http://docs.aws.amazon.com/AmazonElastiCache/latest/dg/IAM.ResourceLevelPermissions.html\">Resource-level permissions</a>.</p> <p>If the cluster is not in the <i>available</i> state, <code>ListTagsForResource</code> returns an error.</p>"
+      "documentation":"<p>Lists all tags currently on a named resource.</p> <p> A tag is a key-value pair where the key and value are case-sensitive. You can use tags to categorize and track all your ElastiCache resources. When you add or remove tags on replication groups, those actions will be replicated to all nodes in the replication group. For more information, see <a href=\"http://docs.aws.amazon.com/AmazonElastiCache/latest/dg/IAM.ResourceLevelPermissions.html\">Resource-level permissions</a>.</p> <p>If the cluster is not in the <i>available</i> state, <code>ListTagsForResource</code> returns an error.</p>"
     },
     "ModifyCacheCluster":{
       "name":"ModifyCacheCluster",
@@ -1366,6 +1378,25 @@
       ],
       "documentation":"<p>Changes the list of users that belong to the user group.</p>"
     },
+    "PrepareMigration":{
+      "name":"PrepareMigration",
+      "http":{
+        "method":"POST",
+        "requestUri":"/"
+      },
+      "input":{"shape":"PrepareMigrationRequest"},
+      "output":{
+        "shape":"PrepareMigrationResponse",
+        "resultWrapper":"PrepareMigrationResult"
+      },
+      "errors":[
+        {"shape":"InvalidParameterValueException"},
+        {"shape":"ServerlessCacheNotFoundFault"},
+        {"shape":"InvalidServerlessCacheStateFault"},
+        {"shape":"ServerlessCacheAlreadyUnderMigrationFault"}
+      ],
+      "documentation":"<p>Prepares the serverless cache for data migration by validating the configuration and setting up the migration resources.</p>"
+    },
     "PurchaseReservedCacheNodesOffering":{
       "name":"PurchaseReservedCacheNodesOffering",
       "http":{
@@ -1449,9 +1480,11 @@
         {"shape":"ServerlessCacheSnapshotNotFoundFault"},
         {"shape":"InvalidServerlessCacheSnapshotStateFault"},
         {"shape":"InvalidARNFault"},
-        {"shape":"TagNotFoundFault"}
+        {"shape":"TagNotFoundFault"},
+        {"shape":"InvalidParameterValueException"},
+        {"shape":"GlobalReplicationGroupNotFoundFault"}
       ],
-      "documentation":"<p>Removes the tags identified by the <code>TagKeys</code> list from the named resource. A tag is a key-value pair where the key and value are case-sensitive. You can use tags to categorize and track all your ElastiCache resources, with the exception of global replication group. When you add or remove tags on replication groups, those actions will be replicated to all nodes in the replication group. For more information, see <a href=\"http://docs.aws.amazon.com/AmazonElastiCache/latest/dg/IAM.ResourceLevelPermissions.html\">Resource-level permissions</a>.</p>"
+      "documentation":"<p>Removes the tags identified by the <code>TagKeys</code> list from the named resource. A tag is a key-value pair where the key and value are case-sensitive. You can use tags to categorize and track all your ElastiCache resources. When you add or remove tags on replication groups, those actions will be replicated to all nodes in the replication group. For more information, see <a href=\"http://docs.aws.amazon.com/AmazonElastiCache/latest/dg/IAM.ResourceLevelPermissions.html\">Resource-level permissions</a>.</p>"
     },
     "ResetCacheParameterGroup":{
       "name":"ResetCacheParameterGroup",
@@ -1508,9 +1541,34 @@
         {"shape":"ReplicationGroupNotFoundFault"},
         {"shape":"InvalidReplicationGroupStateFault"},
         {"shape":"ReplicationGroupAlreadyUnderMigrationFault"},
-        {"shape":"InvalidParameterValueException"}
+        {"shape":"InvalidCacheClusterStateFault"},
+        {"shape":"InvalidParameterValueException"},
+        {"shape":"InvalidParameterCombinationException"},
+        {"shape":"ServerlessCacheNotFoundFault"},
+        {"shape":"InvalidServerlessCacheStateFault"},
+        {"shape":"ServerlessCacheNotUnderMigrationFault"},
+        {"shape":"MigrationHealthFault"}
       ],
-      "documentation":"<p>Start the migration of data.</p>"
+      "documentation":"<p>Starts the migration of data.</p>"
+    },
+    "StopMigration":{
+      "name":"StopMigration",
+      "http":{
+        "method":"POST",
+        "requestUri":"/"
+      },
+      "input":{"shape":"StopMigrationRequest"},
+      "output":{
+        "shape":"StopMigrationResponse",
+        "resultWrapper":"StopMigrationResult"
+      },
+      "errors":[
+        {"shape":"InvalidParameterValueException"},
+        {"shape":"ServerlessCacheNotFoundFault"},
+        {"shape":"InvalidServerlessCacheStateFault"},
+        {"shape":"ServerlessCacheNotUnderMigrationFault"}
+      ],
+      "documentation":"<p>Stops an ongoing data sync between the source and the serverless cache. The migration remains open and the data sync can be restarted. This operation is valid only while the migration is syncing; during cutover it returns <code>InvalidServerlessCacheStateFault</code>.</p>"
     },
     "TestFailover":{
       "name":"TestFailover",
@@ -1551,7 +1609,9 @@
         {"shape":"ReplicationGroupNotFoundFault"},
         {"shape":"InvalidReplicationGroupStateFault"},
         {"shape":"ReplicationGroupAlreadyUnderMigrationFault"},
-        {"shape":"InvalidParameterValueException"}
+        {"shape":"InvalidCacheClusterStateFault"},
+        {"shape":"InvalidParameterValueException"},
+        {"shape":"InvalidParameterCombinationException"}
       ],
       "documentation":"<p> Async API to test connection between source and target replication group. </p>"
     }
@@ -1559,8 +1619,7 @@
   "shapes":{
     "APICallRateForCustomerExceededFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The customer has exceeded the allowed rate of API calls.</p>",
       "error":{
         "code":"APICallRateForCustomerExceeded",
@@ -1671,8 +1730,7 @@
     },
     "AuthorizationAlreadyExistsFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The specified Amazon EC2 security group is already authorized for the specified cache security group.</p>",
       "error":{
         "code":"AuthorizationAlreadyExists",
@@ -1683,8 +1741,7 @@
     },
     "AuthorizationNotFoundFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The specified Amazon EC2 security group is not authorized for the specified cache security group.</p>",
       "error":{
         "code":"AuthorizationNotFound",
@@ -1910,11 +1967,11 @@
         },
         "NetworkType":{
           "shape":"NetworkType",
-          "documentation":"<p>Must be either <code>ipv4</code> | <code>ipv6</code> | <code>dual_stack</code>. IPv6 is supported for workloads using Valkey 7.2 and above, Redis OSS engine version 6.2 and above or Memcached engine version 1.6.6 and above on all instances built on the <a href=\"http://aws.amazon.com/ec2/nitro/\">Nitro system</a>.</p>"
+          "documentation":"<p>Must be either <code>ipv4</code> | <code>ipv6</code> | <code>dual_stack</code>. IPv6 is supported for workloads using Valkey 7.2 and above, Redis OSS engine version 6.2 7.1 or Memcached engine version 1.6.6 and above on all instances built on the <a href=\"http://aws.amazon.com/ec2/nitro/\">Nitro system</a>.</p>"
         },
         "IpDiscovery":{
           "shape":"IpDiscovery",
-          "documentation":"<p>The network type associated with the cluster, either <code>ipv4</code> | <code>ipv6</code>. IPv6 is supported for workloads using Valkey 7.2 and above, Redis OSS engine version 6.2 and above or Memcached engine version 1.6.6 and above on all instances built on the <a href=\"http://aws.amazon.com/ec2/nitro/\">Nitro system</a>.</p>"
+          "documentation":"<p>The network type associated with the cluster, either <code>ipv4</code> | <code>ipv6</code>. IPv6 is supported for workloads using Valkey 7.2 and above, Redis OSS engine version 6.2 to 7.1 or Memcached engine version 1.6.6 and above on all instances built on the <a href=\"http://aws.amazon.com/ec2/nitro/\">Nitro system</a>.</p>"
         },
         "TransitEncryptionMode":{
           "shape":"TransitEncryptionMode",
@@ -1926,8 +1983,7 @@
     },
     "CacheClusterAlreadyExistsFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>You already have a cluster with the given identifier.</p>",
       "error":{
         "code":"CacheClusterAlreadyExists",
@@ -1964,8 +2020,7 @@
     },
     "CacheClusterNotFoundFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The requested cluster ID does not refer to an existing cluster.</p>",
       "error":{
         "code":"CacheClusterNotFound",
@@ -2217,8 +2272,7 @@
     },
     "CacheParameterGroupAlreadyExistsFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>A cache parameter group with the requested name already exists.</p>",
       "error":{
         "code":"CacheParameterGroupAlreadyExists",
@@ -2264,8 +2318,7 @@
     },
     "CacheParameterGroupNotFoundFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The requested cache parameter group name does not refer to an existing cache parameter group.</p>",
       "error":{
         "code":"CacheParameterGroupNotFound",
@@ -2276,8 +2329,7 @@
     },
     "CacheParameterGroupQuotaExceededFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The request cannot be processed because it would exceed the maximum number of cache security groups.</p>",
       "error":{
         "code":"CacheParameterGroupQuotaExceeded",
@@ -2347,8 +2399,7 @@
     },
     "CacheSecurityGroupAlreadyExistsFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>A cache security group with the specified name already exists.</p>",
       "error":{
         "code":"CacheSecurityGroupAlreadyExists",
@@ -2401,8 +2452,7 @@
     },
     "CacheSecurityGroupNotFoundFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The requested cache security group name does not refer to an existing cache security group.</p>",
       "error":{
         "code":"CacheSecurityGroupNotFound",
@@ -2413,8 +2463,7 @@
     },
     "CacheSecurityGroupQuotaExceededFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The request cannot be processed because it would exceed the allowed number of cache security groups.</p>",
       "error":{
         "code":"QuotaExceeded.CacheSecurityGroup",
@@ -2455,7 +2504,7 @@
         },
         "SupportedNetworkTypes":{
           "shape":"NetworkTypeList",
-          "documentation":"<p>Either <code>ipv4</code> | <code>ipv6</code> | <code>dual_stack</code>. IPv6 is supported for workloads using Valkey 7.2 and above, Redis OSS engine version 6.2 and above or Memcached engine version 1.6.6 and above on all instances built on the <a href=\"http://aws.amazon.com/ec2/nitro/\">Nitro system</a>.</p>"
+          "documentation":"<p>Either <code>ipv4</code> | <code>ipv6</code> | <code>dual_stack</code>. IPv6 is supported for workloads using Valkey 7.2 and above, Redis OSS engine version 6.2 to 7.1 or Memcached engine version 1.6.6 and above on all instances built on the <a href=\"http://aws.amazon.com/ec2/nitro/\">Nitro system</a>.</p>"
         }
       },
       "documentation":"<p>Represents the output of one of the following operations:</p> <ul> <li> <p> <code>CreateCacheSubnetGroup</code> </p> </li> <li> <p> <code>ModifyCacheSubnetGroup</code> </p> </li> </ul>",
@@ -2463,8 +2512,7 @@
     },
     "CacheSubnetGroupAlreadyExistsFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The requested cache subnet group name is already in use by an existing cache subnet group.</p>",
       "error":{
         "code":"CacheSubnetGroupAlreadyExists",
@@ -2475,8 +2523,7 @@
     },
     "CacheSubnetGroupInUse":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The requested cache subnet group is currently in use.</p>",
       "error":{
         "code":"CacheSubnetGroupInUse",
@@ -2501,8 +2548,7 @@
     },
     "CacheSubnetGroupNotFoundFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The requested cache subnet group name does not refer to an existing cache subnet group.</p>",
       "error":{
         "code":"CacheSubnetGroupNotFoundFault",
@@ -2513,8 +2559,7 @@
     },
     "CacheSubnetGroupQuotaExceededFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The request cannot be processed because it would exceed the allowed number of cache subnet groups.</p>",
       "error":{
         "code":"CacheSubnetGroupQuotaExceeded",
@@ -2532,8 +2577,7 @@
     },
     "CacheSubnetQuotaExceededFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The request cannot be processed because it would exceed the allowed number of subnets in a cache subnet group.</p>",
       "error":{
         "code":"CacheSubnetQuotaExceededFault",
@@ -2587,8 +2631,7 @@
     },
     "ClusterQuotaForCustomerExceededFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The request cannot be processed because it would exceed the allowed number of clusters per customer.</p>",
       "error":{
         "code":"ClusterQuotaForCustomerExceeded",
@@ -2599,11 +2642,14 @@
     },
     "CompleteMigrationMessage":{
       "type":"structure",
-      "required":["ReplicationGroupId"],
       "members":{
         "ReplicationGroupId":{
           "shape":"String",
           "documentation":"<p>The ID of the replication group to which data is being migrated.</p>"
+        },
+        "ServerlessCacheName":{
+          "shape":"String",
+          "documentation":"<p>The name of the serverless cache to which data is being migrated.</p>"
         },
         "Force":{
           "shape":"Boolean",
@@ -2614,7 +2660,11 @@
     "CompleteMigrationResponse":{
       "type":"structure",
       "members":{
-        "ReplicationGroup":{"shape":"ReplicationGroup"}
+        "ReplicationGroup":{"shape":"ReplicationGroup"},
+        "ServerlessCache":{
+          "shape":"ServerlessCache",
+          "documentation":"<p>Provides the details of the serverless cache for which the migration completed.</p>"
+        }
       }
     },
     "ConfigureShard":{
@@ -2643,6 +2693,13 @@
       },
       "documentation":"<p>Node group (shard) configuration options when adding or removing replicas. Each node group (shard) configuration has the following members: NodeGroupId, NewReplicaCount, and PreferredAvailabilityZones. </p>"
     },
+    "ConnectionType":{
+      "type":"string",
+      "enum":[
+        "vpc",
+        "public"
+      ]
+    },
     "CopyServerlessCacheSnapshotRequest":{
       "type":"structure",
       "required":[
@@ -2656,7 +2713,7 @@
         },
         "TargetServerlessCacheSnapshotName":{
           "shape":"String",
-          "documentation":"<p>The identifier for the snapshot to be created. Available for Valkey, Redis OSS and Serverless Memcached only.</p>"
+          "documentation":"<p>The identifier for the snapshot to be created. Available for Valkey, Redis OSS and Serverless Memcached only. This value is stored as a lowercase string.</p>"
         },
         "KmsKeyId":{
           "shape":"String",
@@ -2690,7 +2747,7 @@
         },
         "TargetSnapshotName":{
           "shape":"String",
-          "documentation":"<p>A name for the snapshot copy. ElastiCache does not permit overwriting a snapshot, therefore this name must be unique within its context - ElastiCache or an Amazon S3 bucket if exporting.</p>"
+          "documentation":"<p>A name for the snapshot copy. ElastiCache does not permit overwriting a snapshot, therefore this name must be unique within its context - ElastiCache or an Amazon S3 bucket if exporting. This value is stored as a lowercase string.</p>"
         },
         "TargetBucket":{
           "shape":"String",
@@ -2831,11 +2888,11 @@
         },
         "NetworkType":{
           "shape":"NetworkType",
-          "documentation":"<p>Must be either <code>ipv4</code> | <code>ipv6</code> | <code>dual_stack</code>. IPv6 is supported for workloads using Valkey 7.2 and above, Redis OSS engine version 6.2 and above or Memcached engine version 1.6.6 and above on all instances built on the <a href=\"http://aws.amazon.com/ec2/nitro/\">Nitro system</a>. </p>"
+          "documentation":"<p>Must be either <code>ipv4</code> | <code>ipv6</code> | <code>dual_stack</code>. IPv6 is supported for workloads using Valkey 7.2 and above, Redis OSS engine version 6.2 to 7.1 and Memcached engine version 1.6.6 and above on all instances built on the <a href=\"http://aws.amazon.com/ec2/nitro/\">Nitro system</a>. </p>"
         },
         "IpDiscovery":{
           "shape":"IpDiscovery",
-          "documentation":"<p>The network type you choose when modifying a cluster, either <code>ipv4</code> | <code>ipv6</code>. IPv6 is supported for workloads using Valkey 7.2 and above, Redis OSS engine version 6.2 and above or Memcached engine version 1.6.6 and above on all instances built on the <a href=\"http://aws.amazon.com/ec2/nitro/\">Nitro system</a>.</p>"
+          "documentation":"<p>The network type you choose when modifying a cluster, either <code>ipv4</code> | <code>ipv6</code>. IPv6 is supported for workloads using Valkey 7.2 and above, Redis OSS engine version 6.2 to 7.1 and Memcached engine version 1.6.6 and above on all instances built on the <a href=\"http://aws.amazon.com/ec2/nitro/\">Nitro system</a>.</p>"
         }
       },
       "documentation":"<p>Represents the input of a CreateCacheCluster operation.</p>"
@@ -2856,11 +2913,11 @@
       "members":{
         "CacheParameterGroupName":{
           "shape":"String",
-          "documentation":"<p>A user-specified name for the cache parameter group.</p>"
+          "documentation":"<p>A user-specified name for the cache parameter group. This value is stored as a lowercase string.</p>"
         },
         "CacheParameterGroupFamily":{
           "shape":"String",
-          "documentation":"<p>The name of the cache parameter group family that the cache parameter group can be used with.</p> <p>Valid values are: <code>memcached1.4</code> | <code>memcached1.5</code> | <code>memcached1.6</code> | <code>redis2.6</code> | <code>redis2.8</code> | <code>redis3.2</code> | <code>redis4.0</code> | <code>redis5.0</code> | <code>redis6.x</code> | <code>redis7</code> </p>"
+          "documentation":"<p>The name of the cache parameter group family that the cache parameter group can be used with.</p> <p>Valid values are: <code>valkey8</code> | <code>valkey7</code> | <code>memcached1.4</code> | <code>memcached1.5</code> | <code>memcached1.6</code> | <code>redis2.6</code> | <code>redis2.8</code> | <code>redis3.2</code> | <code>redis4.0</code> | <code>redis5.0</code> | <code>redis6.x</code> | <code>redis7</code> </p>"
         },
         "Description":{
           "shape":"String",
@@ -2957,7 +3014,11 @@
         },
         "PrimaryReplicationGroupId":{
           "shape":"String",
-          "documentation":"<p>The name of the primary cluster that accepts writes and will replicate updates to the secondary cluster.</p>"
+          "documentation":"<p>The name of the primary cluster that accepts writes and will replicate updates to the secondary cluster. This value is stored as a lowercase string.</p>"
+        },
+        "Tags":{
+          "shape":"TagList",
+          "documentation":"<p>A list of tags to be added to this resource. A tag is a key-value pair. A tag key must be accompanied by a tag value, although null is accepted.</p>"
         }
       }
     },
@@ -3024,7 +3085,7 @@
         },
         "Engine":{
           "shape":"String",
-          "documentation":"<p>The name of the cache engine to be used for the clusters in this replication group. The value must be set to <code>Redis</code>.</p>"
+          "documentation":"<p>The name of the cache engine to be used for the clusters in this replication group. The value must be set to <code>valkey</code> or <code>redis</code>.</p>"
         },
         "EngineVersion":{
           "shape":"String",
@@ -3092,7 +3153,7 @@
         },
         "AtRestEncryptionEnabled":{
           "shape":"BooleanOptional",
-          "documentation":"<p>A flag that enables encryption at rest when set to <code>true</code>.</p> <p>You cannot modify the value of <code>AtRestEncryptionEnabled</code> after the replication group is created. To enable encryption at rest on a replication group you must set <code>AtRestEncryptionEnabled</code> to <code>true</code> when you create the replication group. </p> <p> <b>Required:</b> Only available when creating a replication group in an Amazon VPC using Redis OSS version <code>3.2.6</code>, <code>4.x</code> or later.</p> <p>Default: <code>false</code> </p>"
+          "documentation":"<p>A flag that enables encryption at-rest on the replication group when set to <code>true</code>. In some cases, encryption at-rest may be enabled even when this value is false. Use <code>StorageEncryptionType</code> to view the effective encryption state of a cluster.</p> <p>You cannot modify the value of <code>AtRestEncryptionEnabled</code> after the replication group is created.</p> <p>Default: <code>true</code> when using Valkey, <code>false</code> when using Redis OSS</p>"
         },
         "KmsKeyId":{
           "shape":"String",
@@ -3112,11 +3173,11 @@
         },
         "NetworkType":{
           "shape":"NetworkType",
-          "documentation":"<p>Must be either <code>ipv4</code> | <code>ipv6</code> | <code>dual_stack</code>. IPv6 is supported for workloads using Valkey 7.2 and above, Redis OSS engine version 6.2 and above or Memcached engine version 1.6.6 and above on all instances built on the <a href=\"http://aws.amazon.com/ec2/nitro/\">Nitro system</a>.</p>"
+          "documentation":"<p>Must be either <code>ipv4</code> | <code>ipv6</code> | <code>dual_stack</code>. IPv6 is supported for workloads using Valkey 7.2 and above, Redis OSS engine version 6.2 to 7.1 and Memcached engine version 1.6.6 and above on all instances built on the <a href=\"http://aws.amazon.com/ec2/nitro/\">Nitro system</a>.</p>"
         },
         "IpDiscovery":{
           "shape":"IpDiscovery",
-          "documentation":"<p>The network type you choose when creating a replication group, either <code>ipv4</code> | <code>ipv6</code>. IPv6 is supported for workloads using Valkey 7.2 and above, Redis OSS engine version 6.2 and above or Memcached engine version 1.6.6 and above on all instances built on the <a href=\"http://aws.amazon.com/ec2/nitro/\">Nitro system</a>.</p>"
+          "documentation":"<p>The network type you choose when creating a replication group, either <code>ipv4</code> | <code>ipv6</code>. IPv6 is supported for workloads using Valkey 7.2 and above, Redis OSS engine version 6.2 to 7.1 or Memcached engine version 1.6.6 and above on all instances built on the <a href=\"http://aws.amazon.com/ec2/nitro/\">Nitro system</a>.</p>"
         },
         "TransitEncryptionMode":{
           "shape":"TransitEncryptionMode",
@@ -3129,6 +3190,10 @@
         "ServerlessCacheSnapshotName":{
           "shape":"String",
           "documentation":"<p>The name of the snapshot used to create a replication group. Available for Valkey, Redis OSS only.</p>"
+        },
+        "Durability":{
+          "shape":"Durability",
+          "documentation":"<p>Specifies the durability setting for the replication group. When set to <code>default</code>, the service determines the effective durability based on the engine version, cluster mode, and other parameters. The resolved setting is reflected in the <code>EffectiveDurability</code> property of the replication group. For more information, see <a href=\"https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/durability.html\">Durability</a>.</p>"
         }
       },
       "documentation":"<p>Represents the input of a <code>CreateReplicationGroup</code> operation.</p>"
@@ -3192,11 +3257,23 @@
         },
         "SnapshotRetentionLimit":{
           "shape":"IntegerOptional",
-          "documentation":"<p>The number of snapshots that will be retained for the serverless cache that is being created. As new snapshots beyond this limit are added, the oldest snapshots will be deleted on a rolling basis. Available for Valkey, Redis OSS and Serverless Memcached only.</p>"
+          "documentation":"<p>The number of days for which ElastiCache retains automatic snapshots before deleting them. Available for Valkey, Redis OSS and Serverless Memcached only. The maximum value allowed is 35 days.</p>"
         },
         "DailySnapshotTime":{
           "shape":"String",
           "documentation":"<p>The daily time that snapshots will be created from the new serverless cache. By default this number is populated with 0, i.e. no snapshots will be created on an automatic daily basis. Available for Valkey, Redis OSS and Serverless Memcached only.</p>"
+        },
+        "NetworkType":{
+          "shape":"NetworkType",
+          "documentation":"<p>The IP protocol version used by the serverless cache. Must be either <code>ipv4</code> | <code>ipv6</code> | <code>dual_stack</code>. <code>ipv6</code> is only supported with IPv6-only subnets. If not specified, defaults to <code>ipv4</code>, unless all provided subnets are IPv6-only, in which case it defaults to <code>ipv6</code>. </p>"
+        },
+        "ConnectionType":{
+          "shape":"ConnectionType",
+          "documentation":"<p>The connection type for the serverless cache. Must be either <code>vpc</code> | <code>public</code>. Use <code>vpc</code> to access the cache through a VPC endpoint, or <code>public</code> to access the cache over the internet. If not specified, defaults to <code>vpc</code>. This value cannot be changed after the serverless cache is created. Setting this to <code>public</code> requires Valkey 9 or above.</p>"
+        },
+        "Integrations":{
+          "shape":"IntegrationRequestList",
+          "documentation":"<p>Which serverless cache integrations to enable. Valid values are:</p> <ul> <li> <p> <code>dynamodb</code> – DynamoDB integration.</p> </li> </ul> <p>DynamoDB integration requires the Valkey engine with a major engine version of 9 or above. If not specified, no integrations are enabled.</p>"
         }
       }
     },
@@ -3218,7 +3295,7 @@
       "members":{
         "ServerlessCacheSnapshotName":{
           "shape":"String",
-          "documentation":"<p>The name for the snapshot being created. Must be unique for the customer account. Available for Valkey, Redis OSS and Serverless Memcached only. Must be between 1 and 255 characters.</p>"
+          "documentation":"<p>The name for the snapshot being created. Must be unique for the customer account. Available for Valkey, Redis OSS and Serverless Memcached only. Must be between 1 and 255 characters. This value is stored as a lowercase string.</p>"
         },
         "ServerlessCacheName":{
           "shape":"String",
@@ -3257,7 +3334,7 @@
         },
         "SnapshotName":{
           "shape":"String",
-          "documentation":"<p>A name for the snapshot being created.</p>"
+          "documentation":"<p>A name for the snapshot being created. This value is stored as a lowercase string.</p>"
         },
         "KmsKeyId":{
           "shape":"String",
@@ -3285,11 +3362,11 @@
       "members":{
         "UserGroupId":{
           "shape":"String",
-          "documentation":"<p>The ID of the user group.</p>"
+          "documentation":"<p>The ID of the user group. This value is stored as a lowercase string.</p>"
         },
         "Engine":{
           "shape":"EngineType",
-          "documentation":"<p>The current supported value is Redis user. </p>"
+          "documentation":"<p>Sets the engine listed in a user group. The options are valkey or redis.</p>"
         },
         "UserIds":{
           "shape":"UserIdListInput",
@@ -3312,7 +3389,7 @@
       "members":{
         "UserId":{
           "shape":"UserId",
-          "documentation":"<p>The ID of the user.</p>"
+          "documentation":"<p>The ID of the user. This value is stored as a lowercase string.</p>"
         },
         "UserName":{
           "shape":"UserName",
@@ -3320,7 +3397,7 @@
         },
         "Engine":{
           "shape":"EngineType",
-          "documentation":"<p>The current supported value is Redis. </p>"
+          "documentation":"<p>The options are valkey or redis. </p>"
         },
         "Passwords":{
           "shape":"PasswordListInput",
@@ -3445,7 +3522,7 @@
         },
         "ReplicaConfiguration":{
           "shape":"ReplicaConfigurationList",
-          "documentation":"<p>A list of <code>ConfigureShard</code> objects that can be used to configure each shard in a Valkey or Redis OSS (cluster mode enabled) replication group. The <code>ConfigureShard</code> has three members: <code>NewReplicaCount</code>, <code>NodeGroupId</code>, and <code>PreferredAvailabilityZones</code>.</p>"
+          "documentation":"<p>A list of <code>ConfigureShard</code> objects that can be used to configure each shard in a Valkey or Redis OSS replication group. The <code>ConfigureShard</code> has three members: <code>NewReplicaCount</code>, <code>NodeGroupId</code>, and <code>PreferredAvailabilityZones</code>.</p>"
         },
         "ReplicasToRemove":{
           "shape":"RemoveReplicasList",
@@ -3465,8 +3542,7 @@
     },
     "DefaultUserAssociatedToUserGroupFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The default user assigned to the user group.</p>",
       "error":{
         "code":"DefaultUserAssociatedToUserGroup",
@@ -3477,8 +3553,7 @@
     },
     "DefaultUserRequired":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>You must add default user to a user group.</p>",
       "error":{
         "code":"DefaultUserRequired",
@@ -4286,8 +4361,7 @@
     "Double":{"type":"double"},
     "DuplicateUserNameFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>A user with this username already exists.</p>",
       "error":{
         "code":"DuplicateUserName",
@@ -4295,6 +4369,15 @@
         "senderFault":true
       },
       "exception":true
+    },
+    "Durability":{
+      "type":"string",
+      "enum":[
+        "default",
+        "async",
+        "sync",
+        "disabled"
+      ]
     },
     "EC2SecurityGroup":{
       "type":"structure",
@@ -4334,6 +4417,14 @@
         }
       },
       "documentation":"<p>The configuration for the number of ElastiCache Processing Units (ECPU) the cache can consume per second.</p>"
+    },
+    "EffectiveDurability":{
+      "type":"string",
+      "enum":[
+        "async",
+        "sync",
+        "disabled"
+      ]
     },
     "Endpoint":{
       "type":"structure",
@@ -4597,8 +4688,7 @@
     },
     "GlobalReplicationGroupAlreadyExistsFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The Global datastore name already exists.</p>",
       "error":{
         "code":"GlobalReplicationGroupAlreadyExistsFault",
@@ -4664,8 +4754,7 @@
     },
     "GlobalReplicationGroupNotFoundFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The Global datastore does not exist</p>",
       "error":{
         "code":"GlobalReplicationGroupNotFoundFault",
@@ -4747,8 +4836,7 @@
     },
     "InsufficientCacheClusterCapacityFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The requested cache node type is not available in the specified Availability Zone. For more information, see <a href=\"http://docs.aws.amazon.com/AmazonElastiCache/latest/dg/ErrorMessages.html#ErrorMessages.INSUFFICIENT_CACHE_CLUSTER_CAPACITY\">InsufficientCacheClusterCapacity</a> in the ElastiCache User Guide.</p>",
       "error":{
         "code":"InsufficientCacheClusterCapacity",
@@ -4759,10 +4847,61 @@
     },
     "Integer":{"type":"integer"},
     "IntegerOptional":{"type":"integer"},
-    "InvalidARNFault":{
+    "Integration":{
       "type":"structure",
       "members":{
+        "IntegrationType":{
+          "shape":"IntegrationType",
+          "documentation":"<p>The integration type. ElastiCache supports <code>dynamodb</code>.</p>"
+        },
+        "Status":{
+          "shape":"IntegrationStatus",
+          "documentation":"<p>The current status of the integration. Valid values are:</p> <ul> <li> <p> <code>enabled</code> – The integration is enabled.</p> </li> <li> <p> <code>disabled</code> – The integration is disabled.</p> </li> </ul>"
+        }
       },
+      "documentation":"<p>An integration configured on the serverless cache, and its current status. ElastiCache supports DynamoDB integration.</p>"
+    },
+    "IntegrationList":{
+      "type":"list",
+      "member":{
+        "shape":"Integration",
+        "locationName":"Integration"
+      }
+    },
+    "IntegrationRequest":{
+      "type":"structure",
+      "members":{
+        "IntegrationType":{
+          "shape":"IntegrationType",
+          "documentation":"<p>The integration type to enable. Must be <code>dynamodb</code>.</p>"
+        }
+      },
+      "documentation":"<p>Specifies an integration to enable on the serverless cache when you create it.</p>"
+    },
+    "IntegrationRequestList":{
+      "type":"list",
+      "member":{
+        "shape":"IntegrationRequest",
+        "locationName":"IntegrationRequest"
+      }
+    },
+    "IntegrationStatus":{
+      "type":"string",
+      "enum":[
+        "enabled",
+        "disabled",
+        "enabling",
+        "disabling",
+        "failed"
+      ]
+    },
+    "IntegrationType":{
+      "type":"string",
+      "enum":["dynamodb"]
+    },
+    "InvalidARNFault":{
+      "type":"structure",
+      "members":{},
       "documentation":"<p>The requested Amazon Resource Name (ARN) does not refer to an existing resource.</p>",
       "error":{
         "code":"InvalidARN",
@@ -4773,8 +4912,7 @@
     },
     "InvalidCacheClusterStateFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The requested cluster is not in the <code>available</code> state.</p>",
       "error":{
         "code":"InvalidCacheClusterState",
@@ -4785,8 +4923,7 @@
     },
     "InvalidCacheParameterGroupStateFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The current state of the cache parameter group does not allow the requested operation to occur.</p>",
       "error":{
         "code":"InvalidCacheParameterGroupState",
@@ -4797,8 +4934,7 @@
     },
     "InvalidCacheSecurityGroupStateFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The current state of the cache security group does not allow deletion.</p>",
       "error":{
         "code":"InvalidCacheSecurityGroupState",
@@ -4809,8 +4945,7 @@
     },
     "InvalidCredentialsException":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>You must enter valid credentials.</p>",
       "error":{
         "code":"InvalidCredentialsException",
@@ -4821,8 +4956,7 @@
     },
     "InvalidGlobalReplicationGroupStateFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The Global datastore is not available or in primary-only state.</p>",
       "error":{
         "code":"InvalidGlobalReplicationGroupState",
@@ -4833,8 +4967,7 @@
     },
     "InvalidKMSKeyFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The KMS key supplied is not valid.</p>",
       "error":{
         "code":"InvalidKMSKeyFault",
@@ -4879,8 +5012,7 @@
     },
     "InvalidReplicationGroupStateFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The requested replication group is not in the <code>available</code> state.</p>",
       "error":{
         "code":"InvalidReplicationGroupState",
@@ -4891,8 +5023,7 @@
     },
     "InvalidServerlessCacheSnapshotStateFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The state of the serverless cache snapshot was not received. Available for Valkey, Redis OSS and Serverless Memcached only.</p>",
       "error":{
         "code":"InvalidServerlessCacheSnapshotStateFault",
@@ -4903,8 +5034,7 @@
     },
     "InvalidServerlessCacheStateFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The account for these credentials is not currently active.</p>",
       "error":{
         "code":"InvalidServerlessCacheStateFault",
@@ -4915,8 +5045,7 @@
     },
     "InvalidSnapshotStateFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The current state of the snapshot does not allow the requested operation to occur.</p>",
       "error":{
         "code":"InvalidSnapshotState",
@@ -4927,8 +5056,7 @@
     },
     "InvalidSubnet":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>An invalid subnet identifier was specified.</p>",
       "error":{
         "code":"InvalidSubnet",
@@ -4939,8 +5067,7 @@
     },
     "InvalidUserGroupStateFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The user group is not in an active state.</p>",
       "error":{
         "code":"InvalidUserGroupState",
@@ -4951,8 +5078,7 @@
     },
     "InvalidUserStateFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The user is not in active state.</p>",
       "error":{
         "code":"InvalidUserState",
@@ -4963,8 +5089,7 @@
     },
     "InvalidVPCNetworkStateFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The VPC network is in an invalid state.</p>",
       "error":{
         "code":"InvalidVPCNetworkStateFault",
@@ -5113,6 +5238,35 @@
         "engine-log"
       ]
     },
+    "MigrationHealthFault":{
+      "type":"structure",
+      "members":{},
+      "documentation":"<p>The migration is not healthy. Check the events for this serverless cache for more details. For <code>CompleteMigration</code>, set <code>Force</code> to true to bypass this check.</p>",
+      "error":{
+        "code":"MigrationHealthFault",
+        "httpStatusCode":400,
+        "senderFault":true
+      },
+      "exception":true
+    },
+    "MigrationSummary":{
+      "type":"structure",
+      "members":{
+        "Status":{
+          "shape":"String",
+          "documentation":"<p>The current status of the migration.</p>"
+        },
+        "MigrationEndpoint":{
+          "shape":"Endpoint",
+          "documentation":"<p>The migration endpoint, which is the standard endpoint of the serverless cache. Point your application at this endpoint during the migration. Until cutover, ElastiCache routes requests on this endpoint to your source.</p>"
+        },
+        "CutoverMode":{
+          "shape":"String",
+          "documentation":"<p>The cutover configuration for the migration.</p>"
+        }
+      },
+      "documentation":"<p>Provides a summary of the current migration status for a serverless cache.</p>"
+    },
     "ModifyCacheClusterMessage":{
       "type":"structure",
       "required":["CacheClusterId"],
@@ -5163,11 +5317,11 @@
         },
         "ApplyImmediately":{
           "shape":"Boolean",
-          "documentation":"<p>If <code>true</code>, this parameter causes the modifications in this request and any pending modifications to be applied, asynchronously and as soon as possible, regardless of the <code>PreferredMaintenanceWindow</code> setting for the cluster.</p> <p>If <code>false</code>, changes to the cluster are applied on the next maintenance reboot, or the next failure reboot, whichever occurs first.</p> <important> <p>If you perform a <code>ModifyCacheCluster</code> before a pending modification is applied, the pending modification is replaced by the newer modification.</p> </important> <p>Valid values: <code>true</code> | <code>false</code> </p> <p>Default: <code>false</code> </p>"
+          "documentation":"<p>If <code>true</code>, this parameter causes the modifications in this request and any pending modifications to be applied, asynchronously and as soon as possible, regardless of the <code>PreferredMaintenanceWindow</code> setting for the cluster.</p> <p>If <code>false</code>, changes to the cluster are applied on the next maintenance reboot, or the next failure reboot, whichever occurs first.</p> <important> <p>If you perform a <code>ModifyCacheCluster</code> before a pending modification is applied, the pending modification is replaced by the newer modification. However, a pending node-count increase on Memcached clusters cannot be superseded by a request to add fewer nodes. To change a pending node addition, first cancel it by setting <code>NumCacheNodes</code> equal to the current number of nodes in the cluster, then submit the new request. See the <code>NumCacheNodes</code> parameter for details on node scaling behavior.</p> </important> <p>Valid values: <code>true</code> | <code>false</code> </p> <p>Default: <code>false</code> </p>"
         },
         "Engine":{
           "shape":"String",
-          "documentation":"<p>Modifies the engine listed in a cluster message. The options are redis, memcached or valkey.</p>"
+          "documentation":"<p>The engine type used by the cache cluster. The options are valkey, memcached or redis.</p>"
         },
         "EngineVersion":{
           "shape":"String",
@@ -5203,7 +5357,11 @@
         },
         "IpDiscovery":{
           "shape":"IpDiscovery",
-          "documentation":"<p>The network type you choose when modifying a cluster, either <code>ipv4</code> | <code>ipv6</code>. IPv6 is supported for workloads using Valkey 7.2 and above, Redis OSS engine version 6.2 and above or Memcached engine version 1.6.6 and above on all instances built on the <a href=\"http://aws.amazon.com/ec2/nitro/\">Nitro system</a>.</p>"
+          "documentation":"<p>The network type you choose when modifying a cluster, either <code>ipv4</code> | <code>ipv6</code>. IPv6 is supported for workloads using Valkey 7.2 and above, Redis OSS engine version 6.2 to 7.1 or Memcached engine version 1.6.6 and above on all instances built on the <a href=\"http://aws.amazon.com/ec2/nitro/\">Nitro system</a>.</p>"
+        },
+        "ScaleConfig":{
+          "shape":"ScaleConfig",
+          "documentation":"<p>Configures horizontal or vertical scaling for Memcached clusters, specifying the scaling percentage and interval.</p>"
         }
       },
       "documentation":"<p>Represents the input of a <code>ModifyCacheCluster</code> operation.</p>"
@@ -5278,7 +5436,7 @@
         },
         "Engine":{
           "shape":"String",
-          "documentation":"<p>Modifies the engine listed in a global replication group message. The options are redis, memcached or valkey.</p>"
+          "documentation":"<p>Modifies the engine listed in a global replication group message. The options are valkey, memcached or redis.</p>"
         },
         "EngineVersion":{
           "shape":"String",
@@ -5367,7 +5525,7 @@
         },
         "Engine":{
           "shape":"String",
-          "documentation":"<p>Modifies the engine listed in a replication group message. The options are redis, memcached or valkey.</p>"
+          "documentation":"<p>Modifies the engine listed in a replication group message. The options are valkey, memcached or redis.</p>"
         },
         "EngineVersion":{
           "shape":"String",
@@ -5415,7 +5573,7 @@
         },
         "IpDiscovery":{
           "shape":"IpDiscovery",
-          "documentation":"<p>The network type you choose when modifying a cluster, either <code>ipv4</code> | <code>ipv6</code>. IPv6 is supported for workloads using Valkey 7.2 and above, Redis OSS engine version 6.2 and above or Memcached engine version 1.6.6 and above on all instances built on the <a href=\"http://aws.amazon.com/ec2/nitro/\">Nitro system</a>.</p>"
+          "documentation":"<p>The network type you choose when modifying a cluster, either <code>ipv4</code> | <code>ipv6</code>. IPv6 is supported for workloads using Valkey 7.2 and above, Redis OSS engine version 6.2 to 7.1 and Memcached engine version 1.6.6 and above on all instances built on the <a href=\"http://aws.amazon.com/ec2/nitro/\">Nitro system</a>.</p>"
         },
         "TransitEncryptionEnabled":{
           "shape":"BooleanOptional",
@@ -5428,6 +5586,10 @@
         "ClusterMode":{
           "shape":"ClusterMode",
           "documentation":"<p>Enabled or Disabled. To modify cluster mode from Disabled to Enabled, you must first set the cluster mode to Compatible. Compatible mode allows your Valkey or Redis OSS clients to connect using both cluster mode enabled and cluster mode disabled. After you migrate all Valkey or Redis OSS clients to use cluster mode enabled, you can then complete cluster mode configuration and set the cluster mode to Enabled.</p>"
+        },
+        "Durability":{
+          "shape":"Durability",
+          "documentation":"<p>Specifies the durability setting for the replication group. Use this parameter to change the durability mode of an existing replication group, for example from <code>sync</code> to <code>async</code> or vice versa. For more information, see <a href=\"https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/durability.html\">Durability</a>.</p>"
         }
       },
       "documentation":"<p>Represents the input of a <code>ModifyReplicationGroups</code> operation.</p>"
@@ -5517,7 +5679,7 @@
         },
         "Engine":{
           "shape":"String",
-          "documentation":"<p>Modifies the engine listed in a serverless cache request. The options are redis, memcached or valkey.</p>"
+          "documentation":"<p>Modifies the engine listed in a serverless cache request. The options are valkey, memcached or redis.</p>"
         },
         "MajorEngineVersion":{
           "shape":"String",
@@ -5552,7 +5714,7 @@
         },
         "Engine":{
           "shape":"EngineType",
-          "documentation":"<p>The engine for a user group. </p>"
+          "documentation":"<p>Modifies the engine listed in a user group. The options are valkey or redis.</p>"
         }
       }
     },
@@ -5586,7 +5748,7 @@
         },
         "Engine":{
           "shape":"EngineType",
-          "documentation":"<p>The engine for a specific user. </p>"
+          "documentation":"<p>Modifies the engine listed for a user. The options are valkey or redis.</p>"
         }
       }
     },
@@ -5611,8 +5773,7 @@
     },
     "NoOperationFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The operation was not performed because no changes were required.</p>",
       "error":{
         "code":"NoOperationFault",
@@ -5787,8 +5948,7 @@
     },
     "NodeGroupNotFoundFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The node group specified by the <code>NodeGroupId</code> parameter could not be found. Please verify that the node group exists and that you spelled the <code>NodeGroupId</code> value correctly.</p>",
       "error":{
         "code":"NodeGroupNotFoundFault",
@@ -5820,8 +5980,7 @@
     },
     "NodeGroupsPerReplicationGroupQuotaExceededFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The request cannot be processed because it would exceed the maximum allowed number of node groups (shards) in a single replication group. The default maximum is 90</p>",
       "error":{
         "code":"NodeGroupsPerReplicationGroupQuotaExceeded",
@@ -5846,8 +6005,7 @@
     },
     "NodeQuotaForClusterExceededFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The request cannot be processed because it would exceed the allowed number of cache nodes in a single cluster.</p>",
       "error":{
         "code":"NodeQuotaForClusterExceeded",
@@ -5858,8 +6016,7 @@
     },
     "NodeQuotaForCustomerExceededFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The request cannot be processed because it would exceed the allowed number of cache nodes per customer.</p>",
       "error":{
         "code":"NodeQuotaForCustomerExceeded",
@@ -6103,6 +6260,10 @@
         "TransitEncryptionMode":{
           "shape":"TransitEncryptionMode",
           "documentation":"<p>A setting that allows you to migrate your clients to use in-transit encryption, with no downtime.</p>"
+        },
+        "ScaleConfig":{
+          "shape":"ScaleConfig",
+          "documentation":"<p>The scaling configuration changes that are pending for the Memcached cluster.</p>"
         }
       },
       "documentation":"<p>A group of settings that are applied to the cluster in the future, or that are currently being applied.</p>"
@@ -6119,6 +6280,40 @@
       "member":{
         "shape":"String",
         "locationName":"PreferredOutpostArn"
+      }
+    },
+    "PrepareMigrationRequest":{
+      "type":"structure",
+      "required":[
+        "ServerlessCacheName",
+        "CustomerNodeEndpointList"
+      ],
+      "members":{
+        "ServerlessCacheName":{
+          "shape":"String",
+          "documentation":"<p>The name of the serverless cache to prepare for migration.</p>"
+        },
+        "CustomerNodeEndpointList":{
+          "shape":"CustomerNodeEndpointList",
+          "documentation":"<p>The list of endpoints from which to migrate data. For serverless cache migrations, the list should have only one element.</p>"
+        },
+        "SourceAuthenticationConfiguration":{
+          "shape":"SourceAuthenticationConfiguration",
+          "documentation":"<p>The authentication configuration for connecting to the source during migration.</p>"
+        },
+        "SourceTlsConfiguration":{
+          "shape":"SourceTlsConfiguration",
+          "documentation":"<p>The TLS configuration for connecting to the source during migration.</p>"
+        }
+      }
+    },
+    "PrepareMigrationResponse":{
+      "type":"structure",
+      "members":{
+        "ServerlessCache":{
+          "shape":"ServerlessCache",
+          "documentation":"<p>Provides the details of the serverless cache prepared for migration.</p>"
+        }
       }
     },
     "ProcessedUpdateAction":{
@@ -6384,7 +6579,7 @@
         },
         "AtRestEncryptionEnabled":{
           "shape":"BooleanOptional",
-          "documentation":"<p>A flag that enables encryption at-rest when set to <code>true</code>.</p> <p>You cannot modify the value of <code>AtRestEncryptionEnabled</code> after the cluster is created. To enable encryption at-rest on a cluster you must set <code>AtRestEncryptionEnabled</code> to <code>true</code> when you create a cluster.</p> <p> <b>Required:</b> Only available when creating a replication group in an Amazon VPC using Redis OSS version <code>3.2.6</code>, <code>4.x</code> or later.</p> <p>Default: <code>false</code> </p>"
+          "documentation":"<p>A flag that enables encryption at-rest on the cluster when set to <code>true</code>. In some cases, encryption at-rest may be enabled even when this value is false. Use <code>StorageEncryptionType</code> to view the effective encryption state of a cluster.</p> <p>You cannot modify the value of <code>AtRestEncryptionEnabled</code> after the cluster is created.</p> <p>Default: <code>true</code> when using Valkey, <code>false</code> when using Redis OSS</p>"
         },
         "MemberClustersOutpostArns":{
           "shape":"ReplicationGroupOutpostArnList",
@@ -6393,6 +6588,10 @@
         "KmsKeyId":{
           "shape":"String",
           "documentation":"<p>The ID of the KMS key used to encrypt the disk in the cluster.</p>"
+        },
+        "StorageEncryptionType":{
+          "shape":"StorageEncryptionType",
+          "documentation":"<p>Indicates the type of encryption for data stored at rest in the replication group. The value is <code>none</code> if at-rest encryption is not enabled, <code>sse-elasticache</code> if an ElastiCache service-managed key is used, or <code>sse-kms</code> if a customer-managed KMS key is used.</p>"
         },
         "ARN":{
           "shape":"String",
@@ -6420,11 +6619,11 @@
         },
         "NetworkType":{
           "shape":"NetworkType",
-          "documentation":"<p>Must be either <code>ipv4</code> | <code>ipv6</code> | <code>dual_stack</code>. IPv6 is supported for workloads using Valkey 7.2 and above, Redis OSS engine version 6.2 and above or Memcached engine version 1.6.6 and above on all instances built on the <a href=\"http://aws.amazon.com/ec2/nitro/\">Nitro system</a>.</p>"
+          "documentation":"<p>Must be either <code>ipv4</code> | <code>ipv6</code> | <code>dual_stack</code>. IPv6 is supported for workloads using Valkey 7.2 and above, Redis OSS engine version 6.2 to 7.1 or Memcached engine version 1.6.6 and above on all instances built on the <a href=\"http://aws.amazon.com/ec2/nitro/\">Nitro system</a>.</p>"
         },
         "IpDiscovery":{
           "shape":"IpDiscovery",
-          "documentation":"<p>The network type you choose when modifying a cluster, either <code>ipv4</code> | <code>ipv6</code>. IPv6 is supported for workloads using Valkey 7.2 and above, Redis OSS engine version 6.2 and above or Memcached engine version 1.6.6 and above on all instances built on the <a href=\"http://aws.amazon.com/ec2/nitro/\">Nitro system</a>.</p>"
+          "documentation":"<p>The network type you choose when modifying a cluster, either <code>ipv4</code> | <code>ipv6</code>. IPv6 is supported for workloads using Valkey 7.2 and above, Redis OSS engine version 6.2 to 7.1 or Memcached engine version 1.6.6 and above on all instances built on the <a href=\"http://aws.amazon.com/ec2/nitro/\">Nitro system</a>.</p>"
         },
         "TransitEncryptionMode":{
           "shape":"TransitEncryptionMode",
@@ -6436,7 +6635,15 @@
         },
         "Engine":{
           "shape":"String",
-          "documentation":"<p>The engine used in a replication group. The options are redis, memcached or valkey.</p>"
+          "documentation":"<p>The engine used in a replication group. The options are valkey, memcached or redis.</p>"
+        },
+        "Durability":{
+          "shape":"Durability",
+          "documentation":"<p>The durability setting of the replication group. For more information, see <a href=\"https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/durability.html\">Durability</a>.</p>"
+        },
+        "EffectiveDurability":{
+          "shape":"EffectiveDurability",
+          "documentation":"<p>The effective durability of the replication group. When <code>Durability</code> is set to <code>default</code>, the service resolves the actual durability based on the engine version, cluster mode, and other parameters. This field reflects the resolved value. For more information, see <a href=\"https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Durability.Configuring.html\">Configuring Durability</a>.</p>"
         }
       },
       "documentation":"<p>Contains all of the attributes of a specific Valkey or Redis OSS replication group.</p>",
@@ -6444,8 +6651,7 @@
     },
     "ReplicationGroupAlreadyExistsFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The specified replication group already exists.</p>",
       "error":{
         "code":"ReplicationGroupAlreadyExists",
@@ -6456,8 +6662,7 @@
     },
     "ReplicationGroupAlreadyUnderMigrationFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The targeted replication group is not available. </p>",
       "error":{
         "code":"ReplicationGroupAlreadyUnderMigrationFault",
@@ -6494,8 +6699,7 @@
     },
     "ReplicationGroupNotFoundFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The specified replication group does not exist.</p>",
       "error":{
         "code":"ReplicationGroupNotFoundFault",
@@ -6506,8 +6710,7 @@
     },
     "ReplicationGroupNotUnderMigrationFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The designated replication group is not available for data migration.</p>",
       "error":{
         "code":"ReplicationGroupNotUnderMigrationFault",
@@ -6626,8 +6829,7 @@
     },
     "ReservedCacheNodeAlreadyExistsFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>You already have a reservation with the given identifier.</p>",
       "error":{
         "code":"ReservedCacheNodeAlreadyExists",
@@ -6659,8 +6861,7 @@
     },
     "ReservedCacheNodeNotFoundFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The requested reserved cache node was not found.</p>",
       "error":{
         "code":"ReservedCacheNodeNotFound",
@@ -6671,8 +6872,7 @@
     },
     "ReservedCacheNodeQuotaExceededFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The request cannot be processed because it would exceed the user's cache node quota.</p>",
       "error":{
         "code":"ReservedCacheNodeQuotaExceeded",
@@ -6743,8 +6943,7 @@
     },
     "ReservedCacheNodesOfferingNotFoundFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The requested cache node offering does not exist.</p>",
       "error":{
         "code":"ReservedCacheNodesOfferingNotFound",
@@ -6832,6 +7031,30 @@
         "CacheSecurityGroup":{"shape":"CacheSecurityGroup"}
       }
     },
+    "ScaleConfig":{
+      "type":"structure",
+      "members":{
+        "ScalePercentage":{
+          "shape":"IntegerOptional",
+          "documentation":"<p>The percentage by which to scale the Memcached cluster, either horizontally by adding nodes or vertically by increasing resources.</p>"
+        },
+        "ScaleIntervalMinutes":{
+          "shape":"IntegerOptional",
+          "documentation":"<p>The time interval in seconds between scaling operations when performing gradual scaling for a Memcached cluster.</p>"
+        }
+      },
+      "documentation":"<p>Configuration settings for horizontal or vertical scaling operations on Memcached clusters.</p>"
+    },
+    "SecretManagerAuthConfig":{
+      "type":"structure",
+      "members":{
+        "SecretArn":{
+          "shape":"String",
+          "documentation":"<p>The ARN of the secret in Secrets Manager that contains the credentials for authenticating with the source.</p>"
+        }
+      },
+      "documentation":"<p>Configuration for authenticating with the source using Secrets Manager during migration.</p>"
+    },
     "SecurityGroupIdsList":{
       "type":"list",
       "member":{
@@ -6896,6 +7119,10 @@
           "shape":"String",
           "documentation":"<p>The ID of the Amazon Web Services Key Management Service (KMS) key that is used to encrypt data at rest in the serverless cache.</p>"
         },
+        "StorageEncryptionType":{
+          "shape":"StorageEncryptionType",
+          "documentation":"<p>Indicates the type of encryption for data stored at rest in the serverless cache. Serverless caches are always encrypted at rest. The value is <code>sse-elasticache</code> if an ElastiCache service-managed key is used, or <code>sse-kms</code> if a customer-managed KMS key is used.</p>"
+        },
         "SecurityGroupIds":{
           "shape":"SecurityGroupIdsList",
           "documentation":"<p>The IDs of the EC2 security groups associated with the serverless cache.</p>"
@@ -6916,22 +7143,48 @@
         },
         "SnapshotRetentionLimit":{
           "shape":"IntegerOptional",
-          "documentation":"<p>The current setting for the number of serverless cache snapshots the system will retain. Available for Valkey, Redis OSS and Serverless Memcached only.</p>"
+          "documentation":"<p>The number of days for which ElastiCache retains automatic snapshots before deleting them. Available for Valkey, Redis OSS and Serverless Memcached only. The maximum value allowed is 35 days.</p>"
         },
         "DailySnapshotTime":{
           "shape":"String",
           "documentation":"<p>The daily time that a cache snapshot will be created. Default is NULL, i.e. snapshots will not be created at a specific time on a daily basis. Available for Valkey, Redis OSS and Serverless Memcached only.</p>"
+        },
+        "NetworkType":{
+          "shape":"NetworkType",
+          "documentation":"<p>The type of IP address protocol used by the serverless cache. Must be either <code>ipv4</code> | <code>ipv6</code> | <code>dual_stack</code>. <code>ipv6</code> is only supported with IPv6-only subnets. If not specified, defaults to <code>ipv4</code>, unless all provided subnets are IPv6-only, in which case it defaults to <code>ipv6</code>.</p>"
+        },
+        "ConnectionType":{
+          "shape":"ConnectionType",
+          "documentation":"<p>The connection type for the serverless cache. Must be either <code>vpc</code> | <code>public</code>. If not specified, defaults to <code>vpc</code>.</p>"
+        },
+        "Migration":{
+          "shape":"MigrationSummary",
+          "documentation":"<p>Provides a summary of the migration status for the serverless cache.</p>"
+        },
+        "Integrations":{
+          "shape":"IntegrationList",
+          "documentation":"<p>Configured integrations and their status.</p>"
         }
       },
       "documentation":"<p>The resource representing a serverless cache.</p>"
     },
     "ServerlessCacheAlreadyExistsFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>A serverless cache with this name already exists.</p>",
       "error":{
         "code":"ServerlessCacheAlreadyExistsFault",
+        "httpStatusCode":400,
+        "senderFault":true
+      },
+      "exception":true
+    },
+    "ServerlessCacheAlreadyUnderMigrationFault":{
+      "type":"structure",
+      "members":{},
+      "documentation":"<p>A migration is already in progress for this serverless cache. You cannot start another migration until the current one completes.</p>",
+      "error":{
+        "code":"ServerlessCacheAlreadyUnderMigrationFault",
         "httpStatusCode":400,
         "senderFault":true
       },
@@ -6961,8 +7214,7 @@
     },
     "ServerlessCacheNotFoundFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The serverless cache was not found or does not exist.</p>",
       "error":{
         "code":"ServerlessCacheNotFoundFault",
@@ -6971,10 +7223,20 @@
       },
       "exception":true
     },
+    "ServerlessCacheNotUnderMigrationFault":{
+      "type":"structure",
+      "members":{},
+      "documentation":"<p>The serverless cache is not currently under migration.</p>",
+      "error":{
+        "code":"ServerlessCacheNotUnderMigrationFault",
+        "httpStatusCode":400,
+        "senderFault":true
+      },
+      "exception":true
+    },
     "ServerlessCacheQuotaForCustomerExceededFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The number of serverless caches exceeds the customer quota.</p>",
       "error":{
         "code":"ServerlessCacheQuotaForCustomerExceededFault",
@@ -7027,8 +7289,7 @@
     },
     "ServerlessCacheSnapshotAlreadyExistsFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>A serverless cache snapshot with this name already exists. Available for Valkey, Redis OSS and Serverless Memcached only.</p>",
       "error":{
         "code":"ServerlessCacheSnapshotAlreadyExistsFault",
@@ -7046,8 +7307,7 @@
     },
     "ServerlessCacheSnapshotNotFoundFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>This serverless cache snapshot could not be found or does not exist. Available for Valkey, Redis OSS and Serverless Memcached only.</p>",
       "error":{
         "code":"ServerlessCacheSnapshotNotFoundFault",
@@ -7058,8 +7318,7 @@
     },
     "ServerlessCacheSnapshotQuotaExceededFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The number of serverless cache snapshots exceeds the customer snapshot quota. Available for Valkey, Redis OSS and Serverless Memcached only.</p>",
       "error":{
         "code":"ServerlessCacheSnapshotQuotaExceededFault",
@@ -7070,8 +7329,7 @@
     },
     "ServiceLinkedRoleNotFoundFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The specified service linked role (SLR) was not found.</p>",
       "error":{
         "code":"ServiceLinkedRoleNotFoundFault",
@@ -7143,8 +7401,7 @@
     },
     "ServiceUpdateNotFoundFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The service update doesn't exist</p>",
       "error":{
         "code":"ServiceUpdateNotFoundFault",
@@ -7324,6 +7581,10 @@
         "DataTiering":{
           "shape":"DataTieringStatus",
           "documentation":"<p>Enables data tiering. Data tiering is only supported for replication groups using the r6gd node type. This parameter must be set to true when using r6gd nodes. For more information, see <a href=\"https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/data-tiering.html\">Data tiering</a>.</p>"
+        },
+        "Durability":{
+          "shape":"Durability",
+          "documentation":"<p>The durability setting of the cluster when the snapshot was taken. When restoring from this snapshot, the cluster uses this durability setting unless overridden in the restore request. For more information, see <a href=\"https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/durability.html\">Durability</a>.</p>"
         }
       },
       "documentation":"<p>Represents a copy of an entire Valkey or Redis OSS cluster as of the time when the snapshot was taken.</p>",
@@ -7331,8 +7592,7 @@
     },
     "SnapshotAlreadyExistsFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>You already have a snapshot with the given name.</p>",
       "error":{
         "code":"SnapshotAlreadyExistsFault",
@@ -7350,8 +7610,7 @@
     },
     "SnapshotFeatureNotSupportedFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>You attempted one of the following operations:</p> <ul> <li> <p>Creating a snapshot of a Valkey or Redis OSS cluster running on a <code>cache.t1.micro</code> cache node.</p> </li> <li> <p>Creating a snapshot of a cluster that is running Memcached rather than Valkey or Redis OSS.</p> </li> </ul> <p>Neither of these are supported by ElastiCache.</p>",
       "error":{
         "code":"SnapshotFeatureNotSupportedFault",
@@ -7369,8 +7628,7 @@
     },
     "SnapshotNotFoundFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The requested snapshot name does not refer to an existing snapshot.</p>",
       "error":{
         "code":"SnapshotNotFoundFault",
@@ -7381,8 +7639,7 @@
     },
     "SnapshotQuotaExceededFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The request cannot be processed because it would exceed the maximum number of snapshots.</p>",
       "error":{
         "code":"SnapshotQuotaExceededFault",
@@ -7390,6 +7647,30 @@
         "senderFault":true
       },
       "exception":true
+    },
+    "SourceAuthenticationConfiguration":{
+      "type":"structure",
+      "members":{
+        "SecretManagerConfig":{
+          "shape":"SecretManagerAuthConfig",
+          "documentation":"<p>The Secrets Manager configuration used for authenticating with the source during migration.</p>"
+        }
+      },
+      "documentation":"<p>The authentication configuration for connecting to the source during migration.</p>"
+    },
+    "SourceTlsConfiguration":{
+      "type":"structure",
+      "members":{
+        "SourceTlsMode":{
+          "shape":"TlsMode",
+          "documentation":"<p>The TLS mode to use when connecting to the source. Valid values are <code>none</code> and <code>verify-ca</code>.</p>"
+        },
+        "SourceTlsCertificate":{
+          "shape":"String",
+          "documentation":"<p>The TLS certificate used to verify the identity of the source during migration.</p>"
+        }
+      },
+      "documentation":"<p>The TLS configuration for connecting to the source during migration.</p>"
     },
     "SourceType":{
       "type":"string",
@@ -7407,26 +7688,65 @@
     },
     "StartMigrationMessage":{
       "type":"structure",
-      "required":[
-        "ReplicationGroupId",
-        "CustomerNodeEndpointList"
-      ],
       "members":{
+        "ServerlessCacheName":{
+          "shape":"String",
+          "documentation":"<p>The name of the serverless cache to which data is being migrated.</p>"
+        },
         "ReplicationGroupId":{
           "shape":"String",
           "documentation":"<p>The ID of the replication group to which data should be migrated.</p>"
         },
         "CustomerNodeEndpointList":{
           "shape":"CustomerNodeEndpointList",
-          "documentation":"<p>List of endpoints from which data should be migrated. For Valkey or Redis OSS (cluster mode disabled), the list should have only one element.</p>"
+          "documentation":"<p>The list of endpoints from which to migrate data. For Valkey or Redis OSS (cluster mode disabled), the list should have only one element. For serverless cache migrations, ElastiCache uses the endpoint that you provided in <code>PrepareMigration</code>.</p>"
+        },
+        "AutoCutover":{
+          "shape":"BooleanOptional",
+          "documentation":"<p>Specifies whether ElastiCache automatically attempts to complete the migration after data sync is established.</p>"
+        },
+        "ClearTargetCacheData":{
+          "shape":"BooleanOptional",
+          "documentation":"<p>Specifies whether ElastiCache deletes existing data in the serverless cache before migration begins. After <code>StopMigration</code>, <code>StartMigration</code> requires this option to restart the data sync.</p>"
         }
       }
     },
     "StartMigrationResponse":{
       "type":"structure",
       "members":{
-        "ReplicationGroup":{"shape":"ReplicationGroup"}
+        "ReplicationGroup":{"shape":"ReplicationGroup"},
+        "ServerlessCache":{
+          "shape":"ServerlessCache",
+          "documentation":"<p>Provides the details of the serverless cache to which ElastiCache is migrating data.</p>"
+        }
       }
+    },
+    "StopMigrationRequest":{
+      "type":"structure",
+      "required":["ServerlessCacheName"],
+      "members":{
+        "ServerlessCacheName":{
+          "shape":"String",
+          "documentation":"<p>The name of the serverless cache for which to stop the data sync.</p>"
+        }
+      }
+    },
+    "StopMigrationResponse":{
+      "type":"structure",
+      "members":{
+        "ServerlessCache":{
+          "shape":"ServerlessCache",
+          "documentation":"<p>Provides the details of the serverless cache for which the data sync stopped.</p>"
+        }
+      }
+    },
+    "StorageEncryptionType":{
+      "type":"string",
+      "enum":[
+        "none",
+        "sse-elasticache",
+        "sse-kms"
+      ]
     },
     "String":{"type":"string"},
     "Subnet":{
@@ -7446,7 +7766,7 @@
         },
         "SupportedNetworkTypes":{
           "shape":"NetworkTypeList",
-          "documentation":"<p>Either <code>ipv4</code> | <code>ipv6</code> | <code>dual_stack</code>. IPv6 is supported for workloads using Valkey 7.2 and above, Redis OSS engine version 6.2 and above or Memcached engine version 1.6.6 and above on all instances built on the <a href=\"http://aws.amazon.com/ec2/nitro/\">Nitro system</a>.</p>"
+          "documentation":"<p>Either <code>ipv4</code> | <code>ipv6</code> | <code>dual_stack</code>. IPv6 is supported for workloads using Valkey 7.2 and above, Redis OSS engine version 6.2 to 7.1 or Memcached engine version 1.6.6 and above on all instances built on the <a href=\"http://aws.amazon.com/ec2/nitro/\">Nitro system</a>.</p>"
         }
       },
       "documentation":"<p>Represents the subnet associated with a cluster. This parameter refers to subnets defined in Amazon Virtual Private Cloud (Amazon VPC) and used with ElastiCache.</p>"
@@ -7467,8 +7787,7 @@
     },
     "SubnetInUse":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The requested subnet is being used by another cache subnet group.</p>",
       "error":{
         "code":"SubnetInUse",
@@ -7486,8 +7805,7 @@
     },
     "SubnetNotAllowedFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>At least one subnet ID does not match the other subnet IDs. This mismatch typically occurs when a user sets one subnet ID to a regional Availability Zone and a different one to an outpost. Or when a user sets the subnet ID to an Outpost when not subscribed on this service.</p>",
       "error":{
         "code":"SubnetNotAllowedFault",
@@ -7519,7 +7837,7 @@
           "documentation":"<p>The tag's value. May be null.</p>"
         }
       },
-      "documentation":"<p>A tag that can be added to an ElastiCache cluster or replication group. Tags are composed of a Key/Value pair. You can use tags to categorize and track all your ElastiCache resources, with the exception of global replication group. When you add or remove tags on replication groups, those actions will be replicated to all nodes in the replication group. A tag with a null Value is permitted.</p>"
+      "documentation":"<p>A tag that can be added to an ElastiCache cluster or replication group. Tags are composed of a Key/Value pair. You can use tags to categorize and track all your ElastiCache resources. When you add or remove tags on replication groups, those actions will be replicated to all nodes in the replication group. A tag with a null Value is permitted.</p>"
     },
     "TagList":{
       "type":"list",
@@ -7540,8 +7858,7 @@
     },
     "TagNotFoundFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The requested tag was not found on this resource.</p>",
       "error":{
         "code":"TagNotFound",
@@ -7552,8 +7869,7 @@
     },
     "TagQuotaPerResourceExceeded":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The request cannot be processed because it would cause the resource to have more than the allowed number of tags. The maximum number of tags permitted on a resource is 50.</p>",
       "error":{
         "code":"TagQuotaPerResourceExceeded",
@@ -7581,8 +7897,7 @@
     },
     "TestFailoverNotAvailableFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The <code>TestFailover</code> action is not available.</p>",
       "error":{
         "code":"TestFailoverNotAvailableFault",
@@ -7633,6 +7948,13 @@
         }
       },
       "documentation":"<p>Filters update actions from the service updates that are in available status during the time range.</p>"
+    },
+    "TlsMode":{
+      "type":"string",
+      "enum":[
+        "none",
+        "verify-ca"
+      ]
     },
     "TransitEncryptionMode":{
       "type":"string",
@@ -7825,7 +8147,7 @@
         },
         "Engine":{
           "shape":"EngineType",
-          "documentation":"<p>The current supported value is Redis.</p>"
+          "documentation":"<p>The options are valkey or redis.</p>"
         },
         "MinimumEngineVersion":{
           "shape":"String",
@@ -7851,8 +8173,7 @@
     },
     "UserAlreadyExistsFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>A user with this ID already exists.</p>",
       "error":{
         "code":"UserAlreadyExists",
@@ -7874,7 +8195,7 @@
         },
         "Engine":{
           "shape":"EngineType",
-          "documentation":"<p>The current supported value is Redis user. </p>"
+          "documentation":"<p>The options are valkey or redis.</p>"
         },
         "UserIds":{
           "shape":"UserIdList",
@@ -7904,8 +8225,7 @@
     },
     "UserGroupAlreadyExistsFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The user group with this ID already exists.</p>",
       "error":{
         "code":"UserGroupAlreadyExists",
@@ -7934,8 +8254,7 @@
     },
     "UserGroupNotFoundFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The user group was not found or does not exist</p>",
       "error":{
         "code":"UserGroupNotFound",
@@ -7960,8 +8279,7 @@
     },
     "UserGroupQuotaExceededFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The number of users exceeds the user group limit.</p>",
       "error":{
         "code":"UserGroupQuotaExceeded",
@@ -8008,8 +8326,7 @@
     },
     "UserNotFoundFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The user does not exist or could not be found.</p>",
       "error":{
         "code":"UserNotFound",
@@ -8020,8 +8337,7 @@
     },
     "UserQuotaExceededFault":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The quota of users has been exceeded.</p>",
       "error":{
         "code":"UserQuotaExceeded",

@@ -14,11 +14,14 @@
 import base64
 import json
 import logging
+from functools import partial
 from itertools import tee
 
 import jmespath
 
+from botocore.context import with_current_context
 from botocore.exceptions import PaginationError
+from botocore.useragent import register_feature_id
 from botocore.utils import merge_dicts, set_value_from_jmespath
 
 log = logging.getLogger(__name__)
@@ -321,8 +324,7 @@ class PageIterator:
                     and previous_next_token == next_token
                 ):
                     message = (
-                        f"The same next token was received "
-                        f"twice: {next_token}"
+                        f"The same next token was received twice: {next_token}"
                     )
                     raise PaginationError(message=message)
                 self._inject_token_into_kwargs(current_kwargs, next_token)
@@ -353,6 +355,7 @@ class PageIterator:
                 # Yield result directly if it is not a list.
                 yield results
 
+    @with_current_context(partial(register_feature_id, 'PAGINATOR'))
     def _make_request(self, current_kwargs):
         return self._method(**current_kwargs)
 
@@ -412,7 +415,12 @@ class PageIterator:
             elif isinstance(sample, str):
                 empty_value = ''
             elif isinstance(sample, (int, float)):
-                empty_value = 0
+                # Even though we may be resuming from a truncated page, we
+                # still start from the actual numeric secondary result. For
+                # DynamoDB's Count/ScannedCount, this will still show how many
+                # items the server evaluated, even if the client is truncating
+                # due to a StartingToken.
+                empty_value = sample
             else:
                 empty_value = None
             set_value_from_jmespath(parsed, token.expression, empty_value)
@@ -537,7 +545,24 @@ class PageIterator:
                 del next_token['boto_truncate_amount']
         except (ValueError, TypeError):
             next_token, index = self._parse_starting_token_deprecated()
-        return next_token, index
+        return self._filter_starting_token_keys(next_token), index
+
+    def _filter_starting_token_keys(self, next_token):
+        # Only the paginator's input tokens may be injected into the
+        # operation's kwargs. Any other key in a decoded starting token
+        # is dropped. Both the decoder and the deprecated parser return a
+        # dict here, because a token that decodes to a JSON list fails in
+        # TokenDecoder.decode and falls back to the deprecated parser.
+        filtered = {}
+        unknown = []
+        for key, value in next_token.items():
+            if key in self._input_token:
+                filtered[key] = value
+            else:
+                unknown.append(key)
+        if unknown:
+            log.debug("Ignoring unknown keys in starting token: %s", unknown)
+        return filtered
 
     def _parse_starting_token_deprecated(self):
         """
@@ -545,8 +570,8 @@ class PageIterator:
         coerce them into the new style.
         """
         log.debug(
-            "Attempting to fall back to old starting token parser. For "
-            f"token: {self._starting_token}"
+            "Attempting to fall back to old starting token parser. For token: %s",
+            self._starting_token,
         )
         if self._starting_token is None:
             return None

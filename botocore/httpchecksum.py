@@ -23,9 +23,9 @@ import base64
 import io
 import logging
 from binascii import crc32
-from hashlib import sha1, sha256
+from hashlib import sha1, sha256, sha512
 
-from botocore.compat import HAS_CRT, urlparse
+from botocore.compat import HAS_CRT, has_minimum_crt_version, urlparse
 from botocore.exceptions import (
     AwsChunkedWrapperError,
     FlexibleChecksumError,
@@ -33,7 +33,13 @@ from botocore.exceptions import (
 )
 from botocore.model import StructureShape
 from botocore.response import StreamingBody
-from botocore.utils import determine_content_length, has_checksum_header
+from botocore.useragent import register_feature_id
+from botocore.utils import (
+    conditionally_calculate_md5,
+    determine_content_length,
+    get_checksum_algorithm_headers,
+    has_checksum_header,
+)
 
 if HAS_CRT:
     from awscrt import checksums as crt_checksums
@@ -122,6 +128,42 @@ class CrtCrc64NvmeChecksum(BaseChecksum):
         return self._int_crc64nvme.to_bytes(8, byteorder="big")
 
 
+class CrtXxhash64Checksum(BaseChecksum):
+    # Note: This class is only used if the CRT is available
+    def __init__(self):
+        self._xxhash = crt_checksums.XXHash.new_xxhash64()
+
+    def update(self, chunk):
+        self._xxhash.update(chunk)
+
+    def digest(self):
+        return self._xxhash.finalize()
+
+
+class CrtXxhash3Checksum(BaseChecksum):
+    # Note: This class is only used if the CRT is available
+    def __init__(self):
+        self._xxhash = crt_checksums.XXHash.new_xxhash3_64()
+
+    def update(self, chunk):
+        self._xxhash.update(chunk)
+
+    def digest(self):
+        return self._xxhash.finalize()
+
+
+class CrtXxhash128Checksum(BaseChecksum):
+    # Note: This class is only used if the CRT is available
+    def __init__(self):
+        self._xxhash = crt_checksums.XXHash.new_xxhash3_128()
+
+    def update(self, chunk):
+        self._xxhash.update(chunk)
+
+    def digest(self):
+        return self._xxhash.finalize()
+
+
 class Sha1Checksum(BaseChecksum):
     def __init__(self):
         self._checksum = sha1()
@@ -136,6 +178,17 @@ class Sha1Checksum(BaseChecksum):
 class Sha256Checksum(BaseChecksum):
     def __init__(self):
         self._checksum = sha256()
+
+    def update(self, chunk):
+        self._checksum.update(chunk)
+
+    def digest(self):
+        return self._checksum.digest()
+
+
+class Sha512Checksum(BaseChecksum):
+    def __init__(self):
+        self._checksum = sha512()
 
     def update(self, chunk):
         self._checksum.update(chunk)
@@ -232,6 +285,10 @@ class StreamingChecksumBody(StreamingBody):
         self._checksum = checksum
         self._expected = expected
 
+    @property
+    def checksum(self):
+        return self._checksum
+
     def read(self, amt=None):
         chunk = super().read(amt=amt)
         self._checksum.update(chunk)
@@ -239,7 +296,21 @@ class StreamingChecksumBody(StreamingBody):
             self._validate_checksum()
         return chunk
 
+    def readinto(self, b):
+        amount_read = super().readinto(b)
+        buffer_size = memoryview(b).nbytes
+        if amount_read == buffer_size:
+            view = b
+        else:
+            view = memoryview(b).cast("B")[:amount_read]
+        self._checksum.update(view)
+        if amount_read == 0 and buffer_size > 0:
+            self._validate_checksum()
+        return amount_read
+
     def _validate_checksum(self):
+        if self._expected is None:
+            return
         if self._checksum.digest() != base64.b64decode(self._expected):
             error_msg = (
                 f"Expected checksum {self._expected} did not match calculated "
@@ -251,6 +322,7 @@ class StreamingChecksumBody(StreamingBody):
 def resolve_checksum_context(request, operation_model, params):
     resolve_request_checksum_algorithm(request, operation_model, params)
     resolve_response_checksum_algorithms(request, operation_model, params)
+    _register_checksum_feature_ids(request)
 
 
 def resolve_request_checksum_algorithm(
@@ -354,7 +426,10 @@ def apply_request_checksum(request):
     if not algorithm:
         return
 
-    if algorithm["in"] == "header":
+    if algorithm == "conditional-md5":
+        # Special case to handle the http checksum required trait
+        conditionally_calculate_md5(request)
+    elif algorithm["in"] == "header":
         _apply_request_header_checksum(request)
     elif algorithm["in"] == "trailer":
         _apply_request_trailer_checksum(request)
@@ -404,10 +479,22 @@ def _apply_request_trailer_checksum(request):
     headers["X-Amz-Trailer"] = location_name
 
     content_length = determine_content_length(body)
+    if content_length is None and "Content-Length" in headers:
+        # determine_content_length() cannot resolve the length of non-seekable
+        # bodies, but the caller may have set Content-Length explicitly. Reuse
+        # that value for X-Amz-Decoded-Content-Length before the header is
+        # removed for chunked transfer encoding.
+        content_length = int(headers["Content-Length"])
     if content_length is not None:
         # Send the decoded content length if we can determine it. Some
         # services such as S3 may require the decoded content length
         headers["X-Amz-Decoded-Content-Length"] = str(content_length)
+
+    if "Content-Length" in headers:
+        del headers["Content-Length"]
+        logger.debug(
+            "Removing the Content-Length header since 'chunked' is specified for Transfer-Encoding."
+        )
 
     if isinstance(body, (bytes, bytearray)):
         body = io.BytesIO(body)
@@ -417,6 +504,37 @@ def _apply_request_trailer_checksum(request):
         checksum_cls=checksum_cls,
         checksum_name=location_name,
     )
+
+
+def _register_checksum_feature_ids(request):
+    """Register feature IDs for checksum algorithms used in the request."""
+    if algorithm_headers := get_checksum_algorithm_headers(request):
+        for header in algorithm_headers:
+            header = header.upper()
+            if header not in (
+                "X-AMZ-CHECKSUM-ALGORITHM",
+                "X-AMZ-CHECKSUM-MODE",
+                "X-AMZ-CHECKSUM-TYPE",
+            ):
+                algorithm_name = header.removeprefix("X-AMZ-CHECKSUM-")
+                _register_checksum_algorithm_feature_id(algorithm_name)
+        return
+    # If no checksum header exists yet, check the resolved context for
+    # an algorithm that will be applied later by apply_request_checksum.
+    checksum_context = request.get("context", {}).get("checksum", {})
+    algorithm = checksum_context.get("request_algorithm")
+    if algorithm and isinstance(algorithm, dict):
+        _register_checksum_algorithm_feature_id(algorithm["algorithm"])
+
+
+def _register_checksum_algorithm_feature_id(algorithm):
+    checksum_algorithm_name = algorithm.upper()
+    if checksum_algorithm_name == "CRC64NVME":
+        checksum_algorithm_name = "CRC64"
+    checksum_algorithm_name_feature_id = (
+        f"FLEXIBLE_CHECKSUMS_REQ_{checksum_algorithm_name}"
+    )
+    register_feature_id(checksum_algorithm_name_feature_id)
 
 
 def resolve_response_checksum_algorithms(
@@ -478,9 +596,9 @@ def handle_checksum_body(http_response, response, context, operation_model):
         response["context"]["checksum"] = checksum_context
         return
 
-    logger.info(
-        f'Skipping checksum validation. Response did not contain one of the '
-        f'following algorithms: {algorithms}.'
+    logger.debug(
+        'Skipping checksum validation. Response did not contain one of the following algorithms: %s.',
+        algorithms,
     )
 
 
@@ -515,19 +633,46 @@ _CHECKSUM_CLS = {
     "crc32": Crc32Checksum,
     "sha1": Sha1Checksum,
     "sha256": Sha256Checksum,
+    "sha512": Sha512Checksum,
 }
-_CRT_CHECKSUM_ALGORITHMS = ["crc32", "crc32c", "crc64nvme"]
+_CRT_CHECKSUM_ALGORITHMS = [
+    "crc32",
+    "crc32c",
+    "crc64nvme",
+    "xxhash64",
+    "xxhash3",
+    "xxhash128",
+]
 if HAS_CRT:
     # Use CRT checksum implementations if available
     _CRT_CHECKSUM_CLS = {
         "crc32": CrtCrc32Checksum,
         "crc32c": CrtCrc32cChecksum,
-        "crc64nvme": CrtCrc64NvmeChecksum,
     }
+
+    if has_minimum_crt_version((0, 23, 4)):
+        # CRC64NVME support wasn't officially added until 0.23.4
+        _CRT_CHECKSUM_CLS["crc64nvme"] = CrtCrc64NvmeChecksum
+
+    if has_minimum_crt_version((0, 31, 2)):
+        _CRT_CHECKSUM_CLS["xxhash64"] = CrtXxhash64Checksum
+        _CRT_CHECKSUM_CLS["xxhash3"] = CrtXxhash3Checksum
+        _CRT_CHECKSUM_CLS["xxhash128"] = CrtXxhash128Checksum
+
     _CHECKSUM_CLS.update(_CRT_CHECKSUM_CLS)
-    # Validate this list isn't out of sync with _CRT_CHECKSUM_CLS keys
+    # Validate this list isn't out of sync with _CRT_CHECKSUM_ALGORITHMS keys
     assert all(
         name in _CRT_CHECKSUM_ALGORITHMS for name in _CRT_CHECKSUM_CLS.keys()
     )
 _SUPPORTED_CHECKSUM_ALGORITHMS = list(_CHECKSUM_CLS.keys())
-_ALGORITHMS_PRIORITY_LIST = ['crc64nvme', 'crc32c', 'crc32', 'sha1', 'sha256']
+_ALGORITHMS_PRIORITY_LIST = [
+    'xxhash128',
+    'xxhash3',
+    'crc64nvme',
+    'xxhash64',
+    'crc32c',
+    'crc32',
+    'sha1',
+    'sha256',
+    'sha512',
+]

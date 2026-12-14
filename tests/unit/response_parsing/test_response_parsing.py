@@ -28,8 +28,6 @@ log = logging.getLogger(__name__)
 
 
 SPECIAL_CASES = [
-    'iam-get-user-policy.xml',  # Needs the JSON decode from handlers.py
-    'iam-list-roles.xml',  # Needs the JSON decode from handlers.py for the policy
     's3-get-bucket-location.xml',  # Confirmed, this will need a special handler
     # 's3-list-multipart-uploads.xml',  # Bug in model, missing delimeter
     'cloudformation-get-template.xml',  # Need to JSON decode the template body.
@@ -80,7 +78,7 @@ def _test_parsed_response(xmlfile, operation_model, expected):
         response['headers'] = loaded.pop('__headers__')
         response['body'] = json.dumps(loaded).encode('utf-8')
 
-    protocol = operation_model.service_model.protocol
+    protocol = operation_model.service_model.resolved_protocol
     parser_cls = parsers.PROTOCOL_PARSERS[protocol]
     parser = parser_cls(timestamp_parser=lambda x: x)
     parsed = parser.parse(response, operation_model.output_shape)
@@ -93,11 +91,11 @@ def _test_parsed_response(xmlfile, operation_model, expected):
 
     if d1 != d2:
         log.debug('-' * 40)
-        log.debug("XML FILE:\n" + xmlfile)
+        log.debug("XML FILE:\n%s", xmlfile)
         log.debug('-' * 40)
-        log.debug("ACTUAL:\n" + pprint.pformat(parsed))
+        log.debug("ACTUAL:\n%s", pprint.pformat(parsed))
         log.debug('-' * 40)
-        log.debug("EXPECTED:\n" + pprint.pformat(expected))
+        log.debug("EXPECTED:\n%s", pprint.pformat(expected))
     if not d1 == d2:
         # Borrowed from assertDictEqual, though this doesn't
         # handle the case when unicode literals are used in one

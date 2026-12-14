@@ -23,6 +23,7 @@ import pytest
 import botocore
 import botocore.session
 from botocore import handlers
+from botocore.args import ClientConfigString
 from botocore.awsrequest import AWSRequest
 from botocore.compat import OrderedDict, quote
 from botocore.config import Config
@@ -32,6 +33,7 @@ from botocore.docs.example import RequestExampleDocumenter
 from botocore.docs.params import RequestParamsDocumenter
 from botocore.exceptions import (
     AliasConflictParameterError,
+    InvalidRegionError,
     MD5UnavailableError,
     ParamValidationError,
 )
@@ -44,7 +46,7 @@ from botocore.model import (
 )
 from botocore.signers import RequestSigner
 from botocore.utils import conditionally_calculate_md5
-from tests import BaseSessionTest, mock, unittest
+from tests import BaseSessionTest, mock, requires_crt, unittest
 
 
 class TestHandlers(BaseSessionTest):
@@ -264,6 +266,118 @@ class TestHandlers(BaseSessionTest):
         # We should also populate the DestinationRegion with the
         # region_name of the endpoint object.
         self.assertEqual(params['DestinationRegion'], 'us-east-1')
+
+    def _make_presign_request_signer(self, service_name):
+        # RequestSigner only holds a weak reference to the emitter.
+        self._presign_event_emitter = HierarchicalEmitter()
+        return RequestSigner(
+            ServiceId(service_name),
+            'us-east-1',
+            service_name,
+            'v4',
+            Credentials('key', 'secret'),
+            self._presign_event_emitter,
+        )
+
+    def _make_presign_request_dict(self, service_name, params):
+        return {
+            'body': params,
+            'url': f'https://{service_name}.us-east-1.amazonaws.com',
+            'method': 'POST',
+            'headers': {},
+            'context': {},
+        }
+
+    _INVALID_SOURCE_REGIONS = [
+        'attacker.example.org/x',
+        'us-west-2.evil.com',
+        'evil.com#',
+        'a@b',
+        'us-west-2/../x',
+        'us west 2',
+        '',
+        None,
+        123,
+    ]
+
+    def test_inject_presigned_url_ec2_rejects_invalid_source_region(self):
+        operation_model = mock.Mock()
+        operation_model.name = 'CopySnapshot'
+        request_signer = self._make_presign_request_signer('ec2')
+        for source_region in self._INVALID_SOURCE_REGIONS:
+            with self.subTest(source_region=source_region):
+                params = {'SourceRegion': source_region}
+                request_dict = self._make_presign_request_dict('ec2', params)
+                with mock.patch.object(
+                    request_signer, 'generate_presigned_url'
+                ) as presign:
+                    with self.assertRaises(InvalidRegionError):
+                        handlers.inject_presigned_url_ec2(
+                            request_dict, request_signer, operation_model
+                        )
+                presign.assert_not_called()
+                self.assertNotIn('PresignedUrl', params)
+
+    def test_inject_presigned_url_rds_rejects_invalid_source_region(self):
+        operation_model = mock.Mock()
+        operation_model.name = 'CopyDBSnapshot'
+        request_signer = self._make_presign_request_signer('rds')
+        for source_region in self._INVALID_SOURCE_REGIONS:
+            with self.subTest(source_region=source_region):
+                params = {'SourceRegion': source_region}
+                request_dict = self._make_presign_request_dict('rds', params)
+                with mock.patch.object(
+                    request_signer, 'generate_presigned_url'
+                ) as presign:
+                    with self.assertRaises(InvalidRegionError):
+                        handlers.inject_presigned_url_rds(
+                            request_dict, request_signer, operation_model
+                        )
+                presign.assert_not_called()
+                self.assertNotIn('PreSignedUrl', params)
+
+    def test_inject_presigned_url_accepts_valid_source_regions(self):
+        operation_model = mock.Mock()
+        operation_model.name = 'CopyDBSnapshot'
+        request_signer = self._make_presign_request_signer('rds')
+        for source_region in ['us-west-2', 'us-gov-west-1', 'eu-isoe-west-1']:
+            with self.subTest(source_region=source_region):
+                params = {'SourceRegion': source_region}
+                request_dict = self._make_presign_request_dict('rds', params)
+                handlers.inject_presigned_url_rds(
+                    request_dict, request_signer, operation_model
+                )
+                self.assertIn(
+                    f'https://rds.{source_region}.amazonaws.com?',
+                    params['PreSignedUrl'],
+                )
+
+    def test_user_presigned_url_skips_source_region_validation(self):
+        operation_model = mock.Mock()
+        operation_model.name = 'CopyDBSnapshot'
+        request_signer = self._make_presign_request_signer('rds')
+        params = {
+            'SourceRegion': 'attacker.example.org/x',
+            'PreSignedUrl': 'https://example.com',
+        }
+        request_dict = self._make_presign_request_dict('rds', params)
+        handlers.inject_presigned_url_rds(
+            request_dict, request_signer, operation_model
+        )
+        self.assertEqual(params['PreSignedUrl'], 'https://example.com')
+        self.assertNotIn('SourceRegion', params)
+
+        operation_model.name = 'CopySnapshot'
+        request_signer = self._make_presign_request_signer('ec2')
+        params = {
+            'SourceRegion': 'attacker.example.org/x',
+            'PresignedUrl': 'https://example.com',
+        }
+        request_dict = self._make_presign_request_dict('ec2', params)
+        handlers.inject_presigned_url_ec2(
+            request_dict, request_signer, operation_model
+        )
+        self.assertEqual(params['PresignedUrl'], 'https://example.com')
 
     def test_use_event_operation_name(self):
         operation_model = mock.Mock()
@@ -764,6 +878,38 @@ class TestHandlers(BaseSessionTest):
             'b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9',
         )
 
+    def test_add_retry_headers_sets_both_headers(self):
+        request = AWSRequest()
+        request.context['retries'] = {
+            'invocation-id': 'abc-123',
+            'attempt': 2,
+            'max': 3,
+        }
+        handlers.add_retry_headers(request)
+        self.assertEqual(request.headers['amz-sdk-invocation-id'], 'abc-123')
+        self.assertEqual(
+            request.headers['amz-sdk-request'], 'attempt=2; max=3'
+        )
+
+    def test_request_created_on_synthesized_request_does_not_raise(self):
+        # s3transfer's functional tests emit ``request-created`` on an
+        # ``AWSRequest`` they build themselves, so no endpoint created the
+        # retries context first. In standard mode the seeder runs before
+        # ``add_retry_headers``; it must not create a partial context that
+        # makes ``add_retry_headers`` raise.
+        client = self.session.create_client(
+            's3', config=Config(retries={'mode': 'standard'})
+        )
+        request = AWSRequest(method='PUT', url='https://s3.amazonaws.com')
+        client.meta.events.emit(
+            'request-created.s3.PutObject',
+            request=request,
+            operation_name='PutObject',
+        )
+        self.assertNotIn('retries', request.context)
+        self.assertNotIn('amz-sdk-invocation-id', request.headers)
+        self.assertNotIn('amz-sdk-request', request.headers)
+
     def test_switch_host_with_param(self):
         request = AWSRequest()
         url = 'https://machinelearning.us-east-1.amazonaws.com'
@@ -1188,8 +1334,12 @@ class TestRetryHandlerOrder(BaseSessionTest):
                 names.append(str(handler))
         return names
 
-    def test_s3_special_case_is_before_other_retry(self):
-        client = self.session.create_client('s3')
+    def assert_s3_special_case_is_before_other_retry(
+        self, retry_mode, retry_handler_name
+    ):
+        client = self.session.create_client(
+            's3', config=Config(retries={'mode': retry_mode})
+        )
         service_model = self.session.get_service_model('s3')
         operation = service_model.operation_model('CopyObject')
         responses = client.meta.events.emit(
@@ -1208,13 +1358,25 @@ class TestRetryHandlerOrder(BaseSessionTest):
         # care about the absolute order.
         names = self.get_handler_names(responses)
         self.assertIn('_update_status_code', names)
-        self.assertIn('RetryHandler', names)
+        self.assertIn(retry_handler_name, names)
         s3_200_handler = names.index('_update_status_code')
-        general_retry_handler = names.index('RetryHandler')
+        general_retry_handler = names.index(retry_handler_name)
         self.assertTrue(
             s3_200_handler < general_retry_handler,
             "S3 200 error handler was supposed to be before "
             "the general retry handler, but it was not.",
+        )
+
+    def test_s3_special_case_is_before_other_retry(self):
+        # Standard mode registers the bound ``RetryHandler.needs_retry``.
+        self.assert_s3_special_case_is_before_other_retry(
+            'standard', 'needs_retry'
+        )
+
+    def test_s3_special_case_is_before_legacy_retry(self):
+        # Legacy mode registers a ``RetryHandler`` instance.
+        self.assert_s3_special_case_is_before_other_retry(
+            'legacy', 'RetryHandler'
         )
 
 
@@ -1946,23 +2108,6 @@ def test_document_response_params_without_expires(document_expires_mocks):
     mocks['doc_section'].write.assert_not_called()
 
 
-def test_add_query_compatibility_header():
-    service_model = ServiceModel({'metadata': {'awsQueryCompatible': {}}})
-    operation_model = OperationModel(mock.Mock(), service_model)
-    request_dict = {'headers': {}}
-    handlers.add_query_compatibility_header(operation_model, request_dict)
-    assert 'x-amzn-query-mode' in request_dict['headers']
-    assert request_dict['headers']['x-amzn-query-mode'] == 'true'
-
-
-def test_does_not_add_query_compatibility_header():
-    service_model = ServiceModel({'metadata': {}})
-    operation_model = OperationModel(mock.Mock(), service_model)
-    request_dict = {'headers': {}}
-    handlers.add_query_compatibility_header(operation_model, request_dict)
-    assert 'x-amzn-query-mode' not in request_dict['headers']
-
-
 @pytest.fixture()
 def checksum_operation_model():
     operation_model = mock.Mock(spec=OperationModel)
@@ -2014,3 +2159,272 @@ def test_request_validation_mode_member_set_by_user(
         params, checksum_operation_model, context=create_checksum_context()
     )
     assert params["ChecksumMode"] == "FAKE_VALUE"
+
+
+@pytest.mark.parametrize(
+    "signing_name, config_kwargs, auth_options, expected_signature_version",
+    [
+        # Case 1: Signature version explicitly set, no update to the signer.
+        (
+            "my-service",
+            {"signature_version": ClientConfigString("v4")},
+            ["aws.auth#sigv4", "smithy.api#httpBearerAuth"],
+            None,
+        ),
+        # Case 2: Auth scheme preference explicitly set and resolved.
+        (
+            "my-service",
+            {
+                "signature_version": "v4",
+                "auth_scheme_preference": ClientConfigString("httpBearerAuth"),
+            },
+            ["aws.auth#sigv4", "smithy.api#httpBearerAuth"],
+            "bearer",
+        ),
+        # Case 3: Auth scheme preference not explicitly set and resolved to first supported scheme.
+        (
+            "my-service",
+            {
+                "signature_version": "v4",
+                "auth_scheme_preference": "sigv4a,httpBearerAuth",
+            },
+            ["aws.auth#sigv4", "smithy.api#httpBearerAuth"],
+            "bearer",
+        ),
+        # Case 4: Auth scheme preference not supported by service
+        (
+            "my-service",
+            {
+                "signature_version": "v4",
+                "auth_scheme_preference": "scheme1,scheme2",
+            },
+            ["aws.auth#sigv4"],
+            None,
+        ),
+        # Case 5: Service does not have auth trait
+        (
+            "my-service",
+            {"signature_version": "v4"},
+            None,
+            None,
+        ),
+    ],
+)
+def test_set_auth_scheme_preference_signer(
+    monkeypatch,
+    signing_name,
+    config_kwargs,
+    auth_options,
+    expected_signature_version,
+):
+    config = Config(**config_kwargs)
+    context = {"client_config": config, "auth_options": auth_options}
+    signature_version = handlers._set_auth_scheme_preference_signer(
+        context, signing_name
+    )
+    assert signature_version == expected_signature_version, (
+        f"Expected '{expected_signature_version}' but got '{signature_version}'"
+    )
+
+
+@requires_crt()
+def test_set_auth_scheme_preference_signer_v4a_sets_signing_context():
+    config = Config(
+        signature_version="v4",
+        auth_scheme_preference=ClientConfigString("sigv4a"),
+        sigv4a_signing_region_set="region_1,region_2",
+    )
+    context = {
+        "client_config": config,
+        "auth_options": ["aws.auth#sigv4", "aws.auth#sigv4a"],
+        "signing": {"foo": "bar"},
+    }
+
+    signature_version = handlers._set_auth_scheme_preference_signer(
+        context, "my-service"
+    )
+
+    assert signature_version == "v4a"
+    assert context["signing"] == {
+        "foo": "bar",
+        "region": "region_1,region_2",
+        "signing_name": "my-service",
+    }
+
+
+def test_set_auth_scheme_preference_signer_explicit_v4a_sets_context():
+    config = Config(
+        signature_version=ClientConfigString("v4a"),
+        sigv4a_signing_region_set="*",
+    )
+    context = {"client_config": config}
+
+    signature_version = handlers._set_auth_scheme_preference_signer(
+        context, "my-service"
+    )
+
+    assert signature_version is None
+    assert context["signing"] == {
+        "region": "*",
+        "signing_name": "my-service",
+    }
+
+
+@pytest.mark.parametrize(
+    "signing_name, config_kwargs, auth_options, env_token, expected_signature_version",
+    [
+        # Case 1: Bearer token present, no auth scheme preference, resolves to bearer.
+        (
+            "bedrock",
+            {"signature_version": "v4"},
+            ["aws.auth#sigv4", "smithy.api#httpBearerAuth"],
+            "test_token",
+            "bearer",
+        ),
+        # Case 2: Bearer token not present, fallback to default signature version.
+        (
+            "bedrock",
+            {"signature_version": "v4"},
+            ["aws.auth#sigv4", "smithy.api#httpBearerAuth"],
+            None,
+            None,
+        ),
+        # Case 3: Bearer token present, auth preference not set explicitly so token takes precedence.
+        (
+            "bedrock",
+            {
+                "signature_version": "v4",
+                "auth_scheme_preference": "sigv4",
+            },
+            ["aws.auth#sigv4", "smithy.api#httpBearerAuth"],
+            "test_token",
+            "bearer",
+        ),
+        # Case 4: Bearer token present, but auth scheme preference explicitly set to non-bearer.
+        (
+            "bedrock",
+            {
+                "signature_version": "v4",
+                "auth_scheme_preference": ClientConfigString(
+                    "noAuth,httpBearerAuth"
+                ),
+            },
+            ["smithy.api#httpBearerAuth", "smithy.api#noAuth"],
+            "test_token",
+            botocore.UNSIGNED,
+        ),
+        # Case 5: Bearer token present but service does not support bearer auth.
+        (
+            "foo-service",
+            {"signature_version": "v4"},
+            ["aws.auth#sigv4"],
+            "test_token",
+            None,
+        ),
+        # Case 6: Service has 'bedrock' signing name but does not support bearer auth.
+        (
+            "bedrock",
+            {
+                "signature_version": "v4",
+                "auth_scheme_preference": ClientConfigString("httpBearerAuth"),
+            },
+            ["aws.auth#sigv4"],
+            "test_token",
+            None,
+        ),
+    ],
+)
+def test_set_auth_scheme_preference_signer_with_bearer_token(
+    monkeypatch,
+    signing_name,
+    config_kwargs,
+    auth_options,
+    env_token,
+    expected_signature_version,
+):
+    env_var = "AWS_BEARER_TOKEN_BEDROCK"
+    if env_token is not None:
+        monkeypatch.setenv(env_var, env_token)
+    else:
+        monkeypatch.delenv(env_var, raising=False)
+
+    config = Config(**config_kwargs)
+    context = {"client_config": config, "auth_options": auth_options}
+
+    signature_version = handlers._set_auth_scheme_preference_signer(
+        context, signing_name
+    )
+    assert signature_version == expected_signature_version, (
+        f"Expected '{expected_signature_version}' but got '{signature_version}'"
+    )
+
+
+def test_map_oauth2_errors_adds_message():
+    body = {'error': 'invalid_grant', 'error_description': 'Token is expired'}
+    response_dict = {
+        'status_code': 400,
+        'body': json.dumps(body).encode('utf-8'),
+        'headers': {},
+    }
+    handlers._map_oauth2_errors(response_dict)
+    parsed = json.loads(response_dict['body'])
+    assert parsed['Message'] == 'Token is expired'
+    assert parsed['error'] == body['error']
+    assert parsed['error_description'] == body['error_description']
+
+
+@pytest.mark.parametrize(
+    "status_code, body",
+    [
+        # Success response
+        (200, {'access_token': 'foo'}),
+        # No error_description
+        (400, {'error': 'invalid_grant'}),
+        # Empty error description
+        (400, {'error': 'invalid_grant', 'error_description': ''}),
+        # Error response already contains Message or message
+        (
+            400,
+            {
+                'error': 'invalid_grant',
+                'error_description': 'foo',
+                'Message': 'something went wrong',
+            },
+        ),
+        (
+            400,
+            {
+                'error': 'invalid_grant',
+                'error_description': 'bar',
+                'message': 'something went wrong',
+            },
+        ),
+    ],
+)
+def test_map_oauth2_errors_preserves_body(status_code, body):
+    response_dict = {
+        'status_code': status_code,
+        'body': json.dumps(body).encode('utf-8'),
+        'headers': {},
+    }
+    original_body = response_dict['body']
+    handlers._map_oauth2_errors(response_dict)
+    assert response_dict['body'] == original_body
+
+
+@pytest.mark.parametrize(
+    "response_dict",
+    [
+        # Invalid JSON body
+        {'status_code': 400, 'body': b'not json', 'headers': {}},
+        # Empty body
+        {'status_code': 400, 'body': b'', 'headers': {}},
+        # No body
+        {'status_code': 400, 'headers': {}},
+        # Missing status_code
+        {'body': b'{}', 'headers': {}},
+    ],
+)
+def test_map_oauth2_errors_does_not_raise(response_dict):
+    # Should silently pass on malformed inputs
+    handlers._map_oauth2_errors(response_dict)

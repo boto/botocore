@@ -208,6 +208,12 @@ class TestAWSRequest(unittest.TestCase):
         prepared_request = self.request.prepare()
         self.assertEqual(prepared_request.headers.get('Content-Length'), None)
 
+    def test_prepare_carries_context(self):
+        self.request.context['read_timeout'] = 120
+        prepared_request = self.request.prepare()
+        self.assertIs(prepared_request.context, self.request.context)
+        self.assertEqual(prepared_request.context['read_timeout'], 120)
+
     def test_can_reset_stream_handles_binary(self):
         contents = b'notastream'
         self.prepared_request.body = contents
@@ -442,6 +448,33 @@ class TestAWSHTTPConnection(unittest.TestCase):
             response = conn.getresponse()
             self.assertEqual(response.status, 500)
 
+    def test_expect_100_sends_connection_header_optional_continue(self):
+        # When using squid as an HTTP proxy, it will also send
+        # a Connection: keep-alive header back with the 100 continue
+        # response.  We need to ensure we handle this case.
+        with mock.patch('urllib3.util.wait_for_read') as wait_mock:
+            # Shows the server first sending a 100 continue response
+            # then a 500 response.  We're picking 500 to confirm we
+            # actually parse the response instead of getting the
+            # default status of 200 which happens when we can't parse
+            # the response.
+            s = FakeSocket(
+                b'HTTP/1.1 100\r\n'  # HTTP/<version> 100\r\n - excluding reason "Continue"
+                b'Connection: keep-alive\r\n'
+                b'\r\n'
+                b'HTTP/1.1 500 Internal Service Error\r\n'
+            )
+            conn = AWSHTTPConnection('s3.amazonaws.com', 443)
+            conn.sock = s
+            wait_mock.return_value = True
+            conn.request(
+                'GET', '/bucket/foo', b'body', {'Expect': b'100-continue'}
+            )
+            # Assert that we waited for the 100-continue response
+            self.assertEqual(wait_mock.call_count, 1)
+            response = conn.getresponse()
+            self.assertEqual(response.status, 500)
+
     def test_expect_100_continue_sends_307(self):
         # This is the case where we send a 100 continue and the server
         # immediately sends a 307
@@ -613,6 +646,52 @@ class TestAWSHTTPConnection(unittest.TestCase):
             # the prior response was leaking into our
             # current response.,
             self.assertEqual(response.status, 200)
+
+    def test_early_final_response_does_not_corrupt_next_response(self):
+        # Request A is a 0-byte upload with Expect: 100-continue. Because the
+        # body is empty, the server skips "100 Continue" and returns the final
+        # 200 immediately. _handle_expect_response caches that status via
+        # response_class -> the connection is now poisoned.
+        #
+        # Request B reuses the SAME connection WITHOUT close().
+        # request() should reset response_class
+
+        with mock.patch('urllib3.util.wait_for_read') as wait_mock:
+            wait_mock.return_value = True
+            conn = AWSHTTPConnection('s3.amazonaws.com', 443)
+
+            # Request A: 0-byte upload -> early final 200 (no 100 Continue).
+            # Content-Length: 0 keeps the connection open (not auto-closed), so
+            # the poisoned response_class persists for the next request.
+            conn.sock = FakeSocket(
+                b'HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n'
+            )
+            conn.request(
+                'PUT', '/empty-object', b'', {'Expect': b'100-continue'}
+            )
+            response_a = conn.getresponse()
+            self.assertEqual(response_a.status, 200)
+            response_a.read()  # drain so the connection can be reused
+
+            # Request B: a normal non-empty upload reusing the connection
+            # (no close()). The server does the normal 100 -> 200 with an ETag.
+            conn.sock = FakeSocket(
+                b'HTTP/1.1 100 (Continue)\r\n\r\n'
+                b'HTTP/1.1 200 OK\r\n'
+                b'ETag: "test-etag"\r\n'
+                b'Content-Length: 0\r\n'
+                b'\r\n'
+            )
+            conn.request(
+                'PUT', '/real-object', b'body', {'Expect': b'100-continue'}
+            )
+            response_b = conn.getresponse()
+
+            # Status is 200 either way (the leaked cached status is also 200),
+            # so this is only a sanity check. It should have a proper parsed
+            # Etag
+            self.assertEqual(response_b.status, 200)
+            self.assertEqual(response_b.headers.get('ETag'), '"test-etag"')
 
 
 class TestAWSHTTPConnectionPool(unittest.TestCase):

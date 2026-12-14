@@ -2,17 +2,20 @@
   "version":"2.0",
   "metadata":{
     "apiVersion":"2023-10-17",
+    "auth":["aws.auth#sigv4"],
     "endpointPrefix":"mail-manager",
     "jsonVersion":"1.0",
-    "protocol":"json",
-    "protocols":["json"],
+    "protocol":"smithy-rpc-v2-cbor",
+    "protocols":[
+      "smithy-rpc-v2-cbor",
+      "json"
+    ],
     "serviceFullName":"MailManager",
     "serviceId":"MailManager",
     "signatureVersion":"v4",
     "signingName":"ses",
     "targetPrefix":"MailManagerSvc",
-    "uid":"mailmanager-2023-10-17",
-    "auth":["aws.auth#sigv4"]
+    "uid":"mailmanager-2023-10-17"
   },
   "operations":{
     "CreateAddonInstance":{
@@ -43,9 +46,45 @@
       "errors":[
         {"shape":"ValidationException"},
         {"shape":"ServiceQuotaExceededException"},
-        {"shape":"ConflictException"}
+        {"shape":"ConflictException"},
+        {"shape":"ThrottlingException"}
       ],
       "documentation":"<p>Creates a subscription for an Add On representing the acceptance of its terms of use and additional pricing. The subscription can then be used to create an instance for use in rule sets or traffic policies.</p>",
+      "idempotent":true
+    },
+    "CreateAddressList":{
+      "name":"CreateAddressList",
+      "http":{
+        "method":"POST",
+        "requestUri":"/"
+      },
+      "input":{"shape":"CreateAddressListRequest"},
+      "output":{"shape":"CreateAddressListResponse"},
+      "errors":[
+        {"shape":"ValidationException"},
+        {"shape":"AccessDeniedException"},
+        {"shape":"ServiceQuotaExceededException"},
+        {"shape":"ConflictException"},
+        {"shape":"ThrottlingException"}
+      ],
+      "documentation":"<p>Creates a new address list.</p>",
+      "idempotent":true
+    },
+    "CreateAddressListImportJob":{
+      "name":"CreateAddressListImportJob",
+      "http":{
+        "method":"POST",
+        "requestUri":"/"
+      },
+      "input":{"shape":"CreateAddressListImportJobRequest"},
+      "output":{"shape":"CreateAddressListImportJobResponse"},
+      "errors":[
+        {"shape":"ValidationException"},
+        {"shape":"AccessDeniedException"},
+        {"shape":"ResourceNotFoundException"},
+        {"shape":"ThrottlingException"}
+      ],
+      "documentation":"<p>Creates an import job for an address list.</p>",
       "idempotent":true
     },
     "CreateArchive":{
@@ -160,6 +199,23 @@
       "documentation":"<p>Deletes an Add On subscription.</p>",
       "idempotent":true
     },
+    "DeleteAddressList":{
+      "name":"DeleteAddressList",
+      "http":{
+        "method":"POST",
+        "requestUri":"/"
+      },
+      "input":{"shape":"DeleteAddressListRequest"},
+      "output":{"shape":"DeleteAddressListResponse"},
+      "errors":[
+        {"shape":"ValidationException"},
+        {"shape":"AccessDeniedException"},
+        {"shape":"ConflictException"},
+        {"shape":"ThrottlingException"}
+      ],
+      "documentation":"<p>Deletes an address list.</p>",
+      "idempotent":true
+    },
     "DeleteArchive":{
       "name":"DeleteArchive",
       "http":{
@@ -240,6 +296,24 @@
       "documentation":"<p>Delete a traffic policy resource.</p>",
       "idempotent":true
     },
+    "DeregisterMemberFromAddressList":{
+      "name":"DeregisterMemberFromAddressList",
+      "http":{
+        "method":"POST",
+        "requestUri":"/"
+      },
+      "input":{"shape":"DeregisterMemberFromAddressListRequest"},
+      "output":{"shape":"DeregisterMemberFromAddressListResponse"},
+      "errors":[
+        {"shape":"ValidationException"},
+        {"shape":"AccessDeniedException"},
+        {"shape":"ConflictException"},
+        {"shape":"ResourceNotFoundException"},
+        {"shape":"ThrottlingException"}
+      ],
+      "documentation":"<p>Removes a member from an address list.</p>",
+      "idempotent":true
+    },
     "GetAddonInstance":{
       "name":"GetAddonInstance",
       "http":{
@@ -252,7 +326,8 @@
         {"shape":"ValidationException"},
         {"shape":"ResourceNotFoundException"}
       ],
-      "documentation":"<p>Gets detailed information about an Add On instance.</p>"
+      "documentation":"<p>Gets detailed information about an Add On instance.</p>",
+      "readonly":true
     },
     "GetAddonSubscription":{
       "name":"GetAddonSubscription",
@@ -266,7 +341,42 @@
         {"shape":"ValidationException"},
         {"shape":"ResourceNotFoundException"}
       ],
-      "documentation":"<p>Gets detailed information about an Add On subscription.</p>"
+      "documentation":"<p>Gets detailed information about an Add On subscription.</p>",
+      "readonly":true
+    },
+    "GetAddressList":{
+      "name":"GetAddressList",
+      "http":{
+        "method":"POST",
+        "requestUri":"/"
+      },
+      "input":{"shape":"GetAddressListRequest"},
+      "output":{"shape":"GetAddressListResponse"},
+      "errors":[
+        {"shape":"ValidationException"},
+        {"shape":"AccessDeniedException"},
+        {"shape":"ResourceNotFoundException"},
+        {"shape":"ThrottlingException"}
+      ],
+      "documentation":"<p>Fetch attributes of an address list.</p>",
+      "readonly":true
+    },
+    "GetAddressListImportJob":{
+      "name":"GetAddressListImportJob",
+      "http":{
+        "method":"POST",
+        "requestUri":"/"
+      },
+      "input":{"shape":"GetAddressListImportJobRequest"},
+      "output":{"shape":"GetAddressListImportJobResponse"},
+      "errors":[
+        {"shape":"ValidationException"},
+        {"shape":"AccessDeniedException"},
+        {"shape":"ResourceNotFoundException"},
+        {"shape":"ThrottlingException"}
+      ],
+      "documentation":"<p>Fetch attributes of an import job.</p>",
+      "readonly":true
     },
     "GetArchive":{
       "name":"GetArchive",
@@ -282,7 +392,8 @@
         {"shape":"ResourceNotFoundException"},
         {"shape":"ThrottlingException"}
       ],
-      "documentation":"<p>Retrieves the full details and current state of a specified email archive.</p>"
+      "documentation":"<p>Retrieves the full details and current state of a specified email archive.</p>",
+      "readonly":true
     },
     "GetArchiveExport":{
       "name":"GetArchiveExport",
@@ -312,7 +423,8 @@
         {"shape":"AccessDeniedException"},
         {"shape":"ThrottlingException"}
       ],
-      "documentation":"<p>Returns a pre-signed URL that provides temporary download access to the specific email message stored in the archive. </p>"
+      "documentation":"<p>Returns a pre-signed URL that provides temporary download access to the specific email message stored in the archive. </p>",
+      "readonly":true
     },
     "GetArchiveMessageContent":{
       "name":"GetArchiveMessageContent",
@@ -342,7 +454,8 @@
         {"shape":"AccessDeniedException"},
         {"shape":"ThrottlingException"}
       ],
-      "documentation":"<p>Retrieves the details and current status of a specific email archive search job.</p>"
+      "documentation":"<p>Retrieves the details and current status of a specific email archive search job.</p>",
+      "readonly":true
     },
     "GetArchiveSearchResults":{
       "name":"GetArchiveSearchResults",
@@ -358,7 +471,8 @@
         {"shape":"ConflictException"},
         {"shape":"ThrottlingException"}
       ],
-      "documentation":"<p>Returns the results of a completed email archive search job.</p>"
+      "documentation":"<p>Returns the results of a completed email archive search job.</p>",
+      "readonly":true
     },
     "GetIngressPoint":{
       "name":"GetIngressPoint",
@@ -372,7 +486,25 @@
         {"shape":"ValidationException"},
         {"shape":"ResourceNotFoundException"}
       ],
-      "documentation":"<p>Fetch ingress endpoint resource attributes.</p>"
+      "documentation":"<p>Fetch ingress endpoint resource attributes.</p>",
+      "readonly":true
+    },
+    "GetMemberOfAddressList":{
+      "name":"GetMemberOfAddressList",
+      "http":{
+        "method":"POST",
+        "requestUri":"/"
+      },
+      "input":{"shape":"GetMemberOfAddressListRequest"},
+      "output":{"shape":"GetMemberOfAddressListResponse"},
+      "errors":[
+        {"shape":"ValidationException"},
+        {"shape":"AccessDeniedException"},
+        {"shape":"ResourceNotFoundException"},
+        {"shape":"ThrottlingException"}
+      ],
+      "documentation":"<p>Fetch attributes of a member in an address list.</p>",
+      "readonly":true
     },
     "GetRelay":{
       "name":"GetRelay",
@@ -386,7 +518,8 @@
         {"shape":"ValidationException"},
         {"shape":"ResourceNotFoundException"}
       ],
-      "documentation":"<p>Fetch the relay resource and it's attributes.</p>"
+      "documentation":"<p>Fetch the relay resource and it's attributes.</p>",
+      "readonly":true
     },
     "GetRuleSet":{
       "name":"GetRuleSet",
@@ -400,7 +533,8 @@
         {"shape":"ValidationException"},
         {"shape":"ResourceNotFoundException"}
       ],
-      "documentation":"<p>Fetch attributes of a rule set.</p>"
+      "documentation":"<p>Fetch attributes of a rule set.</p>",
+      "readonly":true
     },
     "GetTrafficPolicy":{
       "name":"GetTrafficPolicy",
@@ -414,7 +548,8 @@
         {"shape":"ValidationException"},
         {"shape":"ResourceNotFoundException"}
       ],
-      "documentation":"<p>Fetch attributes of a traffic policy resource.</p>"
+      "documentation":"<p>Fetch attributes of a traffic policy resource.</p>",
+      "readonly":true
     },
     "ListAddonInstances":{
       "name":"ListAddonInstances",
@@ -427,7 +562,8 @@
       "errors":[
         {"shape":"ValidationException"}
       ],
-      "documentation":"<p>Lists all Add On instances in your account.</p>"
+      "documentation":"<p>Lists all Add On instances in your account.</p>",
+      "readonly":true
     },
     "ListAddonSubscriptions":{
       "name":"ListAddonSubscriptions",
@@ -440,7 +576,41 @@
       "errors":[
         {"shape":"ValidationException"}
       ],
-      "documentation":"<p>Lists all Add On subscriptions in your account.</p>"
+      "documentation":"<p>Lists all Add On subscriptions in your account.</p>",
+      "readonly":true
+    },
+    "ListAddressListImportJobs":{
+      "name":"ListAddressListImportJobs",
+      "http":{
+        "method":"POST",
+        "requestUri":"/"
+      },
+      "input":{"shape":"ListAddressListImportJobsRequest"},
+      "output":{"shape":"ListAddressListImportJobsResponse"},
+      "errors":[
+        {"shape":"ValidationException"},
+        {"shape":"AccessDeniedException"},
+        {"shape":"ResourceNotFoundException"},
+        {"shape":"ThrottlingException"}
+      ],
+      "documentation":"<p>Lists jobs for an address list.</p>",
+      "readonly":true
+    },
+    "ListAddressLists":{
+      "name":"ListAddressLists",
+      "http":{
+        "method":"POST",
+        "requestUri":"/"
+      },
+      "input":{"shape":"ListAddressListsRequest"},
+      "output":{"shape":"ListAddressListsResponse"},
+      "errors":[
+        {"shape":"ValidationException"},
+        {"shape":"AccessDeniedException"},
+        {"shape":"ThrottlingException"}
+      ],
+      "documentation":"<p>Lists address lists for this account.</p>",
+      "readonly":true
     },
     "ListArchiveExports":{
       "name":"ListArchiveExports",
@@ -456,7 +626,8 @@
         {"shape":"ResourceNotFoundException"},
         {"shape":"ThrottlingException"}
       ],
-      "documentation":"<p>Returns a list of email archive export jobs.</p>"
+      "documentation":"<p>Returns a list of email archive export jobs.</p>",
+      "readonly":true
     },
     "ListArchiveSearches":{
       "name":"ListArchiveSearches",
@@ -472,7 +643,8 @@
         {"shape":"ResourceNotFoundException"},
         {"shape":"ThrottlingException"}
       ],
-      "documentation":"<p>Returns a list of email archive search jobs.</p>"
+      "documentation":"<p>Returns a list of email archive search jobs.</p>",
+      "readonly":true
     },
     "ListArchives":{
       "name":"ListArchives",
@@ -487,7 +659,8 @@
         {"shape":"AccessDeniedException"},
         {"shape":"ThrottlingException"}
       ],
-      "documentation":"<p>Returns a list of all email archives in your account.</p>"
+      "documentation":"<p>Returns a list of all email archives in your account.</p>",
+      "readonly":true
     },
     "ListIngressPoints":{
       "name":"ListIngressPoints",
@@ -500,7 +673,25 @@
       "errors":[
         {"shape":"ValidationException"}
       ],
-      "documentation":"<p>List all ingress endpoint resources.</p>"
+      "documentation":"<p>List all ingress endpoint resources.</p>",
+      "readonly":true
+    },
+    "ListMembersOfAddressList":{
+      "name":"ListMembersOfAddressList",
+      "http":{
+        "method":"POST",
+        "requestUri":"/"
+      },
+      "input":{"shape":"ListMembersOfAddressListRequest"},
+      "output":{"shape":"ListMembersOfAddressListResponse"},
+      "errors":[
+        {"shape":"ValidationException"},
+        {"shape":"AccessDeniedException"},
+        {"shape":"ResourceNotFoundException"},
+        {"shape":"ThrottlingException"}
+      ],
+      "documentation":"<p>Lists members of an address list.</p>",
+      "readonly":true
     },
     "ListRelays":{
       "name":"ListRelays",
@@ -513,7 +704,8 @@
       "errors":[
         {"shape":"ValidationException"}
       ],
-      "documentation":"<p>Lists all the existing relay resources.</p>"
+      "documentation":"<p>Lists all the existing relay resources.</p>",
+      "readonly":true
     },
     "ListRuleSets":{
       "name":"ListRuleSets",
@@ -526,7 +718,8 @@
       "errors":[
         {"shape":"ValidationException"}
       ],
-      "documentation":"<p>List rule sets for this account.</p>"
+      "documentation":"<p>List rule sets for this account.</p>",
+      "readonly":true
     },
     "ListTagsForResource":{
       "name":"ListTagsForResource",
@@ -540,7 +733,8 @@
         {"shape":"ValidationException"},
         {"shape":"ResourceNotFoundException"}
       ],
-      "documentation":"<p> Retrieves the list of tags (keys and values) assigned to the resource. </p>"
+      "documentation":"<p> Retrieves the list of tags (keys and values) assigned to the resource. </p>",
+      "readonly":true
     },
     "ListTrafficPolicies":{
       "name":"ListTrafficPolicies",
@@ -553,7 +747,46 @@
       "errors":[
         {"shape":"ValidationException"}
       ],
-      "documentation":"<p>List traffic policy resources.</p>"
+      "documentation":"<p>List traffic policy resources.</p>",
+      "readonly":true
+    },
+    "RegisterMemberToAddressList":{
+      "name":"RegisterMemberToAddressList",
+      "http":{
+        "method":"POST",
+        "requestUri":"/"
+      },
+      "input":{"shape":"RegisterMemberToAddressListRequest"},
+      "output":{"shape":"RegisterMemberToAddressListResponse"},
+      "errors":[
+        {"shape":"ValidationException"},
+        {"shape":"AccessDeniedException"},
+        {"shape":"ServiceQuotaExceededException"},
+        {"shape":"ConflictException"},
+        {"shape":"ResourceNotFoundException"},
+        {"shape":"ThrottlingException"}
+      ],
+      "documentation":"<p>Adds a member to an address list.</p>",
+      "idempotent":true
+    },
+    "StartAddressListImportJob":{
+      "name":"StartAddressListImportJob",
+      "http":{
+        "method":"POST",
+        "requestUri":"/"
+      },
+      "input":{"shape":"StartAddressListImportJobRequest"},
+      "output":{"shape":"StartAddressListImportJobResponse"},
+      "errors":[
+        {"shape":"ValidationException"},
+        {"shape":"AccessDeniedException"},
+        {"shape":"ServiceQuotaExceededException"},
+        {"shape":"ConflictException"},
+        {"shape":"ResourceNotFoundException"},
+        {"shape":"ThrottlingException"}
+      ],
+      "documentation":"<p>Starts an import job for an address list.</p>",
+      "idempotent":true
     },
     "StartArchiveExport":{
       "name":"StartArchiveExport",
@@ -589,6 +822,24 @@
         {"shape":"ThrottlingException"}
       ],
       "documentation":"<p>Initiates a search across emails in the specified archive.</p>"
+    },
+    "StopAddressListImportJob":{
+      "name":"StopAddressListImportJob",
+      "http":{
+        "method":"POST",
+        "requestUri":"/"
+      },
+      "input":{"shape":"StopAddressListImportJobRequest"},
+      "output":{"shape":"StopAddressListImportJobResponse"},
+      "errors":[
+        {"shape":"ValidationException"},
+        {"shape":"AccessDeniedException"},
+        {"shape":"ConflictException"},
+        {"shape":"ResourceNotFoundException"},
+        {"shape":"ThrottlingException"}
+      ],
+      "documentation":"<p>Stops an ongoing import job for an address list.</p>",
+      "idempotent":true
     },
     "StopArchiveExport":{
       "name":"StopArchiveExport",
@@ -752,6 +1003,10 @@
         "Message":{"shape":"ErrorMessage"}
       },
       "documentation":"<p>Occurs when a user is denied access to a specific resource or action.</p>",
+      "error":{
+        "httpStatusCode":403,
+        "senderFault":true
+      },
       "exception":true
     },
     "ActionFailurePolicy":{
@@ -782,21 +1037,21 @@
     "AddonInstance":{
       "type":"structure",
       "members":{
-        "AddonInstanceArn":{
-          "shape":"AddonInstanceArn",
-          "documentation":"<p>The Amazon Resource Name (ARN) of the Add On instance.</p>"
-        },
         "AddonInstanceId":{
           "shape":"AddonInstanceId",
           "documentation":"<p>The unique ID of the Add On instance.</p>"
+        },
+        "AddonSubscriptionId":{
+          "shape":"AddonSubscriptionId",
+          "documentation":"<p>The subscription ID for the instance.</p>"
         },
         "AddonName":{
           "shape":"AddonName",
           "documentation":"<p>The name of the Add On for the instance.</p>"
         },
-        "AddonSubscriptionId":{
-          "shape":"AddonSubscriptionId",
-          "documentation":"<p>The subscription ID for the instance.</p>"
+        "AddonInstanceArn":{
+          "shape":"AddonInstanceArn",
+          "documentation":"<p>The Amazon Resource Name (ARN) of the Add On instance.</p>"
         },
         "CreatedTimestamp":{
           "shape":"Timestamp",
@@ -810,7 +1065,7 @@
       "type":"string",
       "max":67,
       "min":4,
-      "pattern":"^ai-[a-zA-Z0-9]{1,64}$"
+      "pattern":"ai-[a-zA-Z0-9]{1,64}"
     },
     "AddonInstances":{
       "type":"list",
@@ -820,6 +1075,10 @@
     "AddonSubscription":{
       "type":"structure",
       "members":{
+        "AddonSubscriptionId":{
+          "shape":"AddonSubscriptionId",
+          "documentation":"<p>The unique ID of the Add On subscription.</p>"
+        },
         "AddonName":{
           "shape":"AddonName",
           "documentation":"<p>The name of the Add On.</p>"
@@ -827,10 +1086,6 @@
         "AddonSubscriptionArn":{
           "shape":"AddonSubscriptionArn",
           "documentation":"<p>The Amazon Resource Name (ARN) of the Add On subscription.</p>"
-        },
-        "AddonSubscriptionId":{
-          "shape":"AddonSubscriptionId",
-          "documentation":"<p>The unique ID of the Add On subscription.</p>"
         },
         "CreatedTimestamp":{
           "shape":"Timestamp",
@@ -844,11 +1099,143 @@
       "type":"string",
       "max":67,
       "min":4,
-      "pattern":"^as-[a-zA-Z0-9]{1,64}$"
+      "pattern":"as-[a-zA-Z0-9]{1,64}"
     },
     "AddonSubscriptions":{
       "type":"list",
       "member":{"shape":"AddonSubscription"}
+    },
+    "Address":{
+      "type":"string",
+      "max":320,
+      "min":3,
+      "sensitive":true
+    },
+    "AddressFilter":{
+      "type":"structure",
+      "members":{
+        "AddressPrefix":{
+          "shape":"AddressPrefix",
+          "documentation":"<p>Filter to limit the results to addresses having the provided prefix.</p>"
+        }
+      },
+      "documentation":"<p>Filtering options for ListMembersOfAddressList operation.</p>"
+    },
+    "AddressList":{
+      "type":"structure",
+      "required":[
+        "AddressListId",
+        "AddressListArn",
+        "AddressListName",
+        "CreatedTimestamp",
+        "LastUpdatedTimestamp"
+      ],
+      "members":{
+        "AddressListId":{
+          "shape":"AddressListId",
+          "documentation":"<p>The identifier of the address list.</p>"
+        },
+        "AddressListArn":{
+          "shape":"AddressListArn",
+          "documentation":"<p>The Amazon Resource Name (ARN) of the address list.</p>"
+        },
+        "AddressListName":{
+          "shape":"AddressListName",
+          "documentation":"<p>The user-friendly name of the address list.</p>"
+        },
+        "CreatedTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The timestamp of when the address list was created.</p>"
+        },
+        "LastUpdatedTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The timestamp of when the address list was last updated.</p>"
+        }
+      },
+      "documentation":"<p>An address list contains a list of emails and domains that are used in MailManager Ingress endpoints and Rules for email management.</p>"
+    },
+    "AddressListArn":{"type":"string"},
+    "AddressListId":{
+      "type":"string",
+      "max":255,
+      "min":1,
+      "pattern":"[a-zA-Z0-9-]+"
+    },
+    "AddressListName":{
+      "type":"string",
+      "max":255,
+      "min":1,
+      "pattern":"[a-zA-Z0-9_.-]+"
+    },
+    "AddressLists":{
+      "type":"list",
+      "member":{"shape":"AddressList"}
+    },
+    "AddressPageSize":{
+      "type":"integer",
+      "box":true,
+      "max":1000,
+      "min":1
+    },
+    "AddressPrefix":{
+      "type":"string",
+      "max":320,
+      "min":1,
+      "sensitive":true
+    },
+    "AgentCoreHarnessReplyEngine":{
+      "type":"structure",
+      "required":["AgentHarnessArn"],
+      "members":{
+        "AgentHarnessArn":{
+          "shape":"AgentHarnessArn",
+          "documentation":"<p>The Amazon Resource Name (ARN) of the AgentCore harness that generates the reply.</p>"
+        },
+        "HarnessQualifier":{
+          "shape":"AgentHarnessQualifier",
+          "documentation":"<p>The name of the AgentCore harness endpoint. AgentCore uses <code>DEFAULT</code> when you omit this value.</p>"
+        }
+      },
+      "documentation":"<p>The Amazon Bedrock AgentCore harness that generates the reply.</p>"
+    },
+    "AgentCoreRuntimeReplyEngine":{
+      "type":"structure",
+      "required":["AgentRuntimeArn"],
+      "members":{
+        "AgentRuntimeArn":{
+          "shape":"AgentRuntimeArn",
+          "documentation":"<p>The Amazon Resource Name (ARN) of the AgentCore Runtime that generates the reply.</p>"
+        },
+        "RuntimeQualifier":{
+          "shape":"AgentRuntimeQualifier",
+          "documentation":"<p>The name of the AgentCore Runtime endpoint. AgentCore uses <code>DEFAULT</code> when you omit this value.</p>"
+        }
+      },
+      "documentation":"<p>The Amazon Bedrock AgentCore Runtime that generates the reply.</p>"
+    },
+    "AgentHarnessArn":{
+      "type":"string",
+      "max":2048,
+      "min":20,
+      "pattern":"arn:aws[a-zA-Z-]*:bedrock-agentcore:[a-z0-9-]+:[0-9]{12}:harness/[a-zA-Z][a-zA-Z0-9_]{0,39}-[a-zA-Z0-9]{10}"
+    },
+    "AgentHarnessQualifier":{
+      "type":"string",
+      "max":48,
+      "min":1,
+      "pattern":"[a-zA-Z][a-zA-Z0-9_]{0,47}"
+    },
+    "AgentRuntimeArn":{
+      "type":"string",
+      "max":2048,
+      "min":20,
+      "pattern":"arn:aws[a-zA-Z-]*:bedrock-agentcore:[a-z0-9-]+:[0-9]{12}:runtime/[a-zA-Z0-9_-]+"
+    },
+    "AgentRuntimeQualifier":{
+      "type":"string",
+      "max":100,
+      "min":1,
+      "pattern":"[a-zA-Z0-9_-]+"
     },
     "Analysis":{
       "type":"structure",
@@ -870,7 +1257,7 @@
     },
     "AnalyzerArn":{
       "type":"string",
-      "pattern":"^[a-zA-Z0-9:_/+=,@.#-]+$"
+      "pattern":"[a-zA-Z0-9:_/+=,@.#-]+"
     },
     "Archive":{
       "type":"structure",
@@ -954,13 +1341,13 @@
     "ArchiveFilterCondition":{
       "type":"structure",
       "members":{
-        "BooleanExpression":{
-          "shape":"ArchiveBooleanExpression",
-          "documentation":"<p>A boolean expression to evaluate against email attributes.</p>"
-        },
         "StringExpression":{
           "shape":"ArchiveStringExpression",
           "documentation":"<p>A string expression to evaluate against email attributes.</p>"
+        },
+        "BooleanExpression":{
+          "shape":"ArchiveBooleanExpression",
+          "documentation":"<p>A boolean expression to evaluate against email attributes.</p>"
         }
       },
       "documentation":"<p>A filter condition used to include or exclude emails when exporting from or searching an archive.</p>",
@@ -990,18 +1377,36 @@
       "type":"string",
       "max":66,
       "min":3,
-      "pattern":"^a-[\\w]{1,64}$"
+      "pattern":"a-[\\w]{1,64}"
     },
     "ArchiveIdString":{
       "type":"string",
       "max":66,
       "min":1
     },
+    "ArchiveMessageThread":{
+      "type":"structure",
+      "required":[
+        "Status",
+        "Messages"
+      ],
+      "members":{
+        "Status":{
+          "shape":"ArchiveThreadStatus",
+          "documentation":"<p>Specifies whether <code>Messages</code> holds every archived message of the conversation. Valid values:</p> <ul> <li> <p> <code>COMPLETE</code> – <code>Messages</code> holds every archived message of the conversation.</p> </li> <li> <p> <code>TRUNCATED</code> – The conversation has more archived messages than <code>Messages</code> holds.</p> </li> </ul>"
+        },
+        "Messages":{
+          "shape":"ArchiveThreadMessageList",
+          "documentation":"<p>The entries of the thread, ordered by <code>ReceivedTimestamp</code> and then by <code>ArchivedMessageId</code>. When <code>Status</code> is <code>TRUNCATED</code>, this list holds at most 100 consecutive entries around the requested message.</p>"
+        }
+      },
+      "documentation":"<p>Contains the archived messages that belong to one conversation in one archive, along with status information about completeness.</p>"
+    },
     "ArchiveNameString":{
       "type":"string",
       "max":64,
       "min":1,
-      "pattern":"^[a-zA-Z0-9][a-zA-Z0-9_-]*[a-zA-Z0-9]$"
+      "pattern":"[a-zA-Z0-9][a-zA-Z0-9_-]*[a-zA-Z0-9]"
     },
     "ArchiveRetention":{
       "type":"structure",
@@ -1028,6 +1433,10 @@
         "FROM",
         "CC",
         "SUBJECT",
+        "MESSAGE_ID",
+        "IN_REPLY_TO",
+        "REFERENCES",
+        "REPLY_TO",
         "ENVELOPE_TO",
         "ENVELOPE_FROM"
       ]
@@ -1070,6 +1479,57 @@
       "documentation":"<p>Specifies the email attribute to evaluate in a string expression.</p>",
       "union":true
     },
+    "ArchiveThreadLinkState":{
+      "type":"string",
+      "documentation":"<p>How a thread entry links to its parent. ParentArchivedMessageId is absent for ROOT, UNLINKED, and CONFLICT. This value lets a client tell a conversation root from an entry whose parent is not in this archive or matches more than one archived message, so it can show holes in the tree.</p>",
+      "enum":[
+        "ROOT",
+        "LINKED",
+        "UNLINKED",
+        "CONFLICT"
+      ]
+    },
+    "ArchiveThreadMessage":{
+      "type":"structure",
+      "required":[
+        "ArchivedMessageId",
+        "ReceivedTimestamp",
+        "LinkState"
+      ],
+      "members":{
+        "ArchivedMessageId":{
+          "shape":"ArchivedMessageId",
+          "documentation":"<p>The archived message ID of the entry. You can use this ID with <code>GetArchiveMessage</code> and <code>GetArchiveMessageContent</code>.</p>"
+        },
+        "ParentArchivedMessageId":{
+          "shape":"ArchivedMessageId",
+          "documentation":"<p>The archived message ID of the parent entry. This member is present only when <code>LinkState</code> is <code>LINKED</code>. When the thread <code>Status</code> is <code>TRUNCATED</code>, the parent can be outside <code>Messages</code>.</p>"
+        },
+        "ReceivedTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The time that orders the entry in the thread.</p>"
+        },
+        "LinkState":{
+          "shape":"ArchiveThreadLinkState",
+          "documentation":"<p>How the entry relates to its parent entry in the thread. This is a logical parent-child relationship, not a hyperlink. Valid values:</p> <ul> <li> <p> <code>ROOT</code> – The entry has no parent.</p> </li> <li> <p> <code>LINKED</code> – Exactly one entry of the thread is the parent.</p> </li> <li> <p> <code>UNLINKED</code> – The entry has a parent, but no entry of the thread is that parent.</p> </li> <li> <p> <code>CONFLICT</code> – The entry has a parent, and more than one entry of the thread matches it.</p> </li> </ul>"
+        }
+      },
+      "documentation":"<p>Contains information about one archived message in a thread, including its identifier, timestamp, and link state.</p>"
+    },
+    "ArchiveThreadMessageList":{
+      "type":"list",
+      "member":{"shape":"ArchiveThreadMessage"},
+      "max":100,
+      "min":0
+    },
+    "ArchiveThreadStatus":{
+      "type":"string",
+      "documentation":"<p>Whether a thread holds every archived message of the conversation.</p>",
+      "enum":[
+        "COMPLETE",
+        "TRUNCATED"
+      ]
+    },
     "ArchivedMessageId":{"type":"string"},
     "ArchivesList":{
       "type":"list",
@@ -1079,26 +1539,91 @@
       "type":"boolean",
       "box":true
     },
+    "BounceAction":{
+      "type":"structure",
+      "required":[
+        "RoleArn",
+        "Sender",
+        "StatusCode",
+        "SmtpReplyCode",
+        "DiagnosticMessage"
+      ],
+      "members":{
+        "ActionFailurePolicy":{
+          "shape":"ActionFailurePolicy",
+          "documentation":"<p>A policy that states what to do in the case of failure. The action will fail if there are configuration errors. For example, the caller does not have the permissions to call the SendBounce API.</p>"
+        },
+        "RoleArn":{
+          "shape":"IamRoleArn",
+          "documentation":"<p>The Amazon Resource Name (ARN) of the IAM role to use to send the bounce message.</p>"
+        },
+        "Sender":{
+          "shape":"EmailAddress",
+          "documentation":"<p>The sender email address of the bounce message.</p>"
+        },
+        "StatusCode":{
+          "shape":"StatusCode",
+          "documentation":"<p>The enhanced status code for the bounce, in the format of x.y.z (e.g. 5.1.1).</p>"
+        },
+        "SmtpReplyCode":{
+          "shape":"SmtpReplyCode",
+          "documentation":"<p>The SMTP reply code for the bounce, as defined by RFC 5321.</p>"
+        },
+        "DiagnosticMessage":{
+          "shape":"DiagnosticMessage",
+          "documentation":"<p>The diagnostic message included in the Diagnostic-Code header of the bounce.</p>"
+        },
+        "Message":{
+          "shape":"BounceMessage",
+          "documentation":"<p>The human-readable text to include in the bounce message.</p>"
+        }
+      },
+      "documentation":"<p>The action to send a bounce response for the email. When executed, this action generates a non-delivery report (bounce) back to the sender.</p>"
+    },
+    "BounceMessage":{
+      "type":"string",
+      "max":500,
+      "min":1,
+      "pattern":"[\\r\\n\\x20-\\x7e]+",
+      "sensitive":true
+    },
+    "CAContent":{
+      "type":"string",
+      "max":500000,
+      "min":1,
+      "pattern":"[\\P{C}\\s]*",
+      "sensitive":true
+    },
+    "ConfigurationSetName":{
+      "type":"string",
+      "max":64,
+      "min":1,
+      "pattern":"[a-zA-Z0-9_-]+"
+    },
     "ConflictException":{
       "type":"structure",
       "members":{
         "Message":{"shape":"ErrorMessage"}
       },
       "documentation":"<p>The request configuration has conflicts. For details, see the accompanying error message.</p>",
+      "error":{
+        "httpStatusCode":409,
+        "senderFault":true
+      },
       "exception":true
     },
     "CreateAddonInstanceRequest":{
       "type":"structure",
       "required":["AddonSubscriptionId"],
       "members":{
-        "AddonSubscriptionId":{
-          "shape":"AddonSubscriptionId",
-          "documentation":"<p>The unique ID of a previously created subscription that an Add On instance is created for. You can only have one instance per subscription.</p>"
-        },
         "ClientToken":{
           "shape":"IdempotencyToken",
           "documentation":"<p>A unique token that Amazon SES uses to recognize subsequent retries of the same request.</p>",
           "idempotencyToken":true
+        },
+        "AddonSubscriptionId":{
+          "shape":"AddonSubscriptionId",
+          "documentation":"<p>The unique ID of a previously created subscription that an Add On instance is created for. You can only have one instance per subscription.</p>"
         },
         "Tags":{
           "shape":"TagList",
@@ -1120,14 +1645,14 @@
       "type":"structure",
       "required":["AddonName"],
       "members":{
-        "AddonName":{
-          "shape":"AddonName",
-          "documentation":"<p>The name of the Add On to subscribe to. You can only have one subscription for each Add On name.</p>"
-        },
         "ClientToken":{
           "shape":"IdempotencyToken",
           "documentation":"<p>A unique token that Amazon SES uses to recognize subsequent retries of the same request.</p>",
           "idempotencyToken":true
+        },
+        "AddonName":{
+          "shape":"AddonName",
+          "documentation":"<p>The name of the Add On to subscribe to. You can only have one subscription for each Add On name.</p>"
         },
         "Tags":{
           "shape":"TagList",
@@ -1145,26 +1670,99 @@
         }
       }
     },
+    "CreateAddressListImportJobRequest":{
+      "type":"structure",
+      "required":[
+        "AddressListId",
+        "Name",
+        "ImportDataFormat"
+      ],
+      "members":{
+        "ClientToken":{
+          "shape":"IdempotencyToken",
+          "documentation":"<p>A unique token that Amazon SES uses to recognize subsequent retries of the same request.</p>",
+          "idempotencyToken":true
+        },
+        "AddressListId":{
+          "shape":"AddressListId",
+          "documentation":"<p>The unique identifier of the address list for importing addresses to.</p>"
+        },
+        "Name":{
+          "shape":"JobName",
+          "documentation":"<p>A user-friendly name for the import job.</p>"
+        },
+        "ImportDataFormat":{
+          "shape":"ImportDataFormat",
+          "documentation":"<p>The format of the input for an import job.</p>"
+        }
+      }
+    },
+    "CreateAddressListImportJobResponse":{
+      "type":"structure",
+      "required":[
+        "JobId",
+        "PreSignedUrl"
+      ],
+      "members":{
+        "JobId":{
+          "shape":"JobId",
+          "documentation":"<p>The identifier of the created import job.</p>"
+        },
+        "PreSignedUrl":{
+          "shape":"PreSignedUrl",
+          "documentation":"<p>The pre-signed URL target for uploading the input file.</p>"
+        }
+      }
+    },
+    "CreateAddressListRequest":{
+      "type":"structure",
+      "required":["AddressListName"],
+      "members":{
+        "ClientToken":{
+          "shape":"IdempotencyToken",
+          "documentation":"<p>A unique token that Amazon SES uses to recognize subsequent retries of the same request.</p>",
+          "idempotencyToken":true
+        },
+        "AddressListName":{
+          "shape":"AddressListName",
+          "documentation":"<p>A user-friendly name for the address list.</p>"
+        },
+        "Tags":{
+          "shape":"TagList",
+          "documentation":"<p>The tags used to organize, track, or control access for the resource. For example, { \"tags\": {\"key1\":\"value1\", \"key2\":\"value2\"} }.</p>"
+        }
+      }
+    },
+    "CreateAddressListResponse":{
+      "type":"structure",
+      "required":["AddressListId"],
+      "members":{
+        "AddressListId":{
+          "shape":"AddressListId",
+          "documentation":"<p>The identifier of the created address list.</p>"
+        }
+      }
+    },
     "CreateArchiveRequest":{
       "type":"structure",
       "required":["ArchiveName"],
       "members":{
-        "ArchiveName":{
-          "shape":"ArchiveNameString",
-          "documentation":"<p>A unique name for the new archive.</p>"
-        },
         "ClientToken":{
           "shape":"IdempotencyToken",
           "documentation":"<p>A unique token Amazon SES uses to recognize retries of this request.</p>",
           "idempotencyToken":true
         },
-        "KmsKeyArn":{
-          "shape":"KmsKeyArn",
-          "documentation":"<p>The Amazon Resource Name (ARN) of the KMS key for encrypting emails in the archive.</p>"
+        "ArchiveName":{
+          "shape":"ArchiveNameString",
+          "documentation":"<p>A unique name for the new archive.</p>"
         },
         "Retention":{
           "shape":"ArchiveRetention",
           "documentation":"<p>The period for retaining emails in the archive before automatic deletion.</p>"
+        },
+        "KmsKeyArn":{
+          "shape":"KmsKeyArn",
+          "documentation":"<p>The Amazon Resource Name (ARN) of the KMS key for encrypting emails in the archive.</p>"
         },
         "Tags":{
           "shape":"TagList",
@@ -1188,9 +1786,9 @@
       "type":"structure",
       "required":[
         "IngressPointName",
+        "Type",
         "RuleSetId",
-        "TrafficPolicyId",
-        "Type"
+        "TrafficPolicyId"
       ],
       "members":{
         "ClientToken":{
@@ -1198,29 +1796,37 @@
           "documentation":"<p>A unique token that Amazon SES uses to recognize subsequent retries of the same request.</p>",
           "idempotencyToken":true
         },
-        "IngressPointConfiguration":{
-          "shape":"IngressPointConfiguration",
-          "documentation":"<p>If you choose an Authenticated ingress endpoint, you must configure either an SMTP password or a secret ARN.</p>"
-        },
         "IngressPointName":{
           "shape":"IngressPointName",
           "documentation":"<p>A user friendly name for an ingress endpoint resource.</p>"
+        },
+        "Type":{
+          "shape":"IngressPointType",
+          "documentation":"<p>The type of the ingress endpoint to create.</p>"
         },
         "RuleSetId":{
           "shape":"RuleSetId",
           "documentation":"<p>The identifier of an existing rule set that you attach to an ingress endpoint resource.</p>"
         },
-        "Tags":{
-          "shape":"TagList",
-          "documentation":"<p>The tags used to organize, track, or control access for the resource. For example, { \"tags\": {\"key1\":\"value1\", \"key2\":\"value2\"} }.</p>"
-        },
         "TrafficPolicyId":{
           "shape":"TrafficPolicyId",
           "documentation":"<p>The identifier of an existing traffic policy that you attach to an ingress endpoint resource.</p>"
         },
-        "Type":{
-          "shape":"IngressPointType",
-          "documentation":"<p>The type of the ingress endpoint to create.</p>"
+        "IngressPointConfiguration":{
+          "shape":"IngressPointConfiguration",
+          "documentation":"<p>If you choose an Authenticated ingress endpoint, you must configure either an SMTP password or a secret ARN.</p>"
+        },
+        "NetworkConfiguration":{
+          "shape":"NetworkConfiguration",
+          "documentation":"<p>Specifies the network configuration for the ingress point. This allows you to create an IPv4-only, Dual-Stack, or PrivateLink type of ingress point. If not specified, the default network type is IPv4-only. </p>"
+        },
+        "TlsPolicy":{
+          "shape":"TlsPolicy",
+          "documentation":"<p>The Transport Layer Security (TLS) policy for the ingress point. The FIPS value is only valid in US and Canada regions.</p>"
+        },
+        "Tags":{
+          "shape":"TagList",
+          "documentation":"<p>The tags used to organize, track, or control access for the resource. For example, { \"tags\": {\"key1\":\"value1\", \"key2\":\"value2\"} }.</p>"
         }
       }
     },
@@ -1237,16 +1843,12 @@
     "CreateRelayRequest":{
       "type":"structure",
       "required":[
-        "Authentication",
         "RelayName",
         "ServerName",
-        "ServerPort"
+        "ServerPort",
+        "Authentication"
       ],
       "members":{
-        "Authentication":{
-          "shape":"RelayAuthentication",
-          "documentation":"<p>Authentication for the relay destination server—specify the secretARN where the SMTP credentials are stored.</p>"
-        },
         "ClientToken":{
           "shape":"IdempotencyToken",
           "documentation":"<p>A unique token that Amazon SES uses to recognize subsequent retries of the same request.</p>",
@@ -1263,6 +1865,10 @@
         "ServerPort":{
           "shape":"RelayServerPort",
           "documentation":"<p>The destination relay server port.</p>"
+        },
+        "Authentication":{
+          "shape":"RelayAuthentication",
+          "documentation":"<p>Authentication for the relay destination server—specify the secretARN where the SMTP credentials are stored.</p>"
         },
         "Tags":{
           "shape":"TagList",
@@ -1319,15 +1925,23 @@
     "CreateTrafficPolicyRequest":{
       "type":"structure",
       "required":[
-        "DefaultAction",
+        "TrafficPolicyName",
         "PolicyStatements",
-        "TrafficPolicyName"
+        "DefaultAction"
       ],
       "members":{
         "ClientToken":{
           "shape":"IdempotencyToken",
           "documentation":"<p>A unique token that Amazon SES uses to recognize subsequent retries of the same request.</p>",
           "idempotencyToken":true
+        },
+        "TrafficPolicyName":{
+          "shape":"TrafficPolicyName",
+          "documentation":"<p>A user-friendly name for the traffic policy resource.</p>"
+        },
+        "PolicyStatements":{
+          "shape":"PolicyStatementList",
+          "documentation":"<p>Conditional statements for filtering email traffic.</p>"
         },
         "DefaultAction":{
           "shape":"AcceptAction",
@@ -1337,17 +1951,9 @@
           "shape":"MaxMessageSizeBytes",
           "documentation":"<p>The maximum message size in bytes of email which is allowed in by this traffic policy—anything larger will be blocked.</p>"
         },
-        "PolicyStatements":{
-          "shape":"PolicyStatementList",
-          "documentation":"<p>Conditional statements for filtering email traffic.</p>"
-        },
         "Tags":{
           "shape":"TagList",
           "documentation":"<p>The tags used to organize, track, or control access for the resource. For example, { \"tags\": {\"key1\":\"value1\", \"key2\":\"value2\"} }.</p>"
-        },
-        "TrafficPolicyName":{
-          "shape":"TrafficPolicyName",
-          "documentation":"<p>A user-friendly name for the traffic policy resource.</p>"
         }
       }
     },
@@ -1361,6 +1967,13 @@
         }
       }
     },
+    "CrlContent":{
+      "type":"string",
+      "max":500000,
+      "min":1,
+      "pattern":"[\\P{C}\\s]*",
+      "sensitive":true
+    },
     "DeleteAddonInstanceRequest":{
       "type":"structure",
       "required":["AddonInstanceId"],
@@ -1373,8 +1986,7 @@
     },
     "DeleteAddonInstanceResponse":{
       "type":"structure",
-      "members":{
-      }
+      "members":{}
     },
     "DeleteAddonSubscriptionRequest":{
       "type":"structure",
@@ -1388,8 +2000,21 @@
     },
     "DeleteAddonSubscriptionResponse":{
       "type":"structure",
+      "members":{}
+    },
+    "DeleteAddressListRequest":{
+      "type":"structure",
+      "required":["AddressListId"],
       "members":{
+        "AddressListId":{
+          "shape":"AddressListId",
+          "documentation":"<p>The identifier of an existing address list resource to delete.</p>"
+        }
       }
+    },
+    "DeleteAddressListResponse":{
+      "type":"structure",
+      "members":{}
     },
     "DeleteArchiveRequest":{
       "type":"structure",
@@ -1404,8 +2029,7 @@
     },
     "DeleteArchiveResponse":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The response indicating if the archive deletion was successfully initiated.</p> <p>On success, returns an HTTP 200 status code. On failure, returns an error message.</p>"
     },
     "DeleteIngressPointRequest":{
@@ -1420,8 +2044,7 @@
     },
     "DeleteIngressPointResponse":{
       "type":"structure",
-      "members":{
-      }
+      "members":{}
     },
     "DeleteRelayRequest":{
       "type":"structure",
@@ -1435,8 +2058,7 @@
     },
     "DeleteRelayResponse":{
       "type":"structure",
-      "members":{
-      }
+      "members":{}
     },
     "DeleteRuleSetRequest":{
       "type":"structure",
@@ -1450,8 +2072,7 @@
     },
     "DeleteRuleSetResponse":{
       "type":"structure",
-      "members":{
-      }
+      "members":{}
     },
     "DeleteTrafficPolicyRequest":{
       "type":"structure",
@@ -1465,8 +2086,7 @@
     },
     "DeleteTrafficPolicyResponse":{
       "type":"structure",
-      "members":{
-      }
+      "members":{}
     },
     "DeliverToMailboxAction":{
       "type":"structure",
@@ -1500,7 +2120,7 @@
       "members":{
         "ActionFailurePolicy":{
           "shape":"ActionFailurePolicy",
-          "documentation":"<p>A policy that states what to do in the case of failure. The action will fail if there are configuration errors. For example, the specified application has been deleted or the role lacks necessary permissions to call the qbusiness:BatchPutDocument API.</p>"
+          "documentation":"<p>A policy that states what to do in the case of failure. The action will fail if there are configuration errors. For example, the specified application has been deleted or the role lacks necessary permissions to call the <code>qbusiness:BatchPutDocument</code> API.</p>"
         },
         "ApplicationId":{
           "shape":"QBusinessApplicationId",
@@ -1512,10 +2132,38 @@
         },
         "RoleArn":{
           "shape":"IamRoleArn",
-          "documentation":"<p>The Amazon Resource Name (ARN) of the IAM Role to use while delivering to Amazon Q Business. This role must have access to the qbusiness:BatchPutDocument API for the given application and index.</p>"
+          "documentation":"<p>The Amazon Resource Name (ARN) of the IAM Role to use while delivering to Amazon Q Business. This role must have access to the <code>qbusiness:BatchPutDocument</code> API for the given application and index.</p>"
         }
       },
       "documentation":"<p>The action to deliver incoming emails to an Amazon Q Business application for indexing.</p>"
+    },
+    "DeregisterMemberFromAddressListRequest":{
+      "type":"structure",
+      "required":[
+        "AddressListId",
+        "Address"
+      ],
+      "members":{
+        "AddressListId":{
+          "shape":"AddressListId",
+          "documentation":"<p>The unique identifier of the address list to remove the address from.</p>"
+        },
+        "Address":{
+          "shape":"Address",
+          "documentation":"<p>The address to be removed from the address list.</p>"
+        }
+      }
+    },
+    "DeregisterMemberFromAddressListResponse":{
+      "type":"structure",
+      "members":{}
+    },
+    "DiagnosticMessage":{
+      "type":"string",
+      "max":256,
+      "min":1,
+      "pattern":"[\\x20-\\x7e]+",
+      "sensitive":true
     },
     "Double":{
       "type":"double",
@@ -1523,31 +2171,42 @@
     },
     "DropAction":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>This action causes processing to stop and the email to be dropped. If the action applies only to certain recipients, only those recipients are dropped, and processing continues for other recipients.</p>"
     },
     "EmailAddress":{
       "type":"string",
       "max":254,
       "min":0,
-      "pattern":"^[0-9A-Za-z@+.-]+$",
+      "pattern":"[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+",
       "sensitive":true
     },
     "EmailReceivedHeadersList":{
       "type":"list",
       "member":{"shape":"String"}
     },
+    "EmailReferencesList":{
+      "type":"list",
+      "member":{"shape":"String"},
+      "max":100,
+      "min":0
+    },
+    "EmailReplyToList":{
+      "type":"list",
+      "member":{"shape":"String"},
+      "max":100,
+      "min":0
+    },
     "Envelope":{
       "type":"structure",
       "members":{
-        "From":{
-          "shape":"String",
-          "documentation":"<p>The RCPT FROM given by the host from which the email was received.</p>"
-        },
         "Helo":{
           "shape":"String",
           "documentation":"<p>The HELO used by the host from which the email was received.</p>"
+        },
+        "From":{
+          "shape":"String",
+          "documentation":"<p>The RCPT FROM given by the host from which the email was received.</p>"
         },
         "To":{
           "shape":"StringList",
@@ -1591,21 +2250,21 @@
     "ExportStatus":{
       "type":"structure",
       "members":{
+        "SubmissionTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The timestamp of when the export job was submitted.</p>"
+        },
         "CompletionTimestamp":{
           "shape":"Timestamp",
           "documentation":"<p>The timestamp of when the export job completed (if finished).</p>"
-        },
-        "ErrorMessage":{
-          "shape":"ErrorMessage",
-          "documentation":"<p>An error message if the export job failed.</p>"
         },
         "State":{
           "shape":"ExportState",
           "documentation":"<p>The current state of the export job.</p>"
         },
-        "SubmissionTimestamp":{
-          "shape":"Timestamp",
-          "documentation":"<p>The timestamp of when the export job was submitted.</p>"
+        "ErrorMessage":{
+          "shape":"ErrorMessage",
+          "documentation":"<p>An error message if the export job failed.</p>"
         }
       },
       "documentation":"<p>The current status of an archive export job.</p>"
@@ -1641,17 +2300,17 @@
     "GetAddonInstanceResponse":{
       "type":"structure",
       "members":{
-        "AddonInstanceArn":{
-          "shape":"AddonInstanceArn",
-          "documentation":"<p>The Amazon Resource Name (ARN) of the Add On instance.</p>"
+        "AddonSubscriptionId":{
+          "shape":"AddonSubscriptionId",
+          "documentation":"<p>The subscription ID associated to the instance.</p>"
         },
         "AddonName":{
           "shape":"AddonName",
           "documentation":"<p>The name of the Add On provider associated to the subscription of the instance.</p>"
         },
-        "AddonSubscriptionId":{
-          "shape":"AddonSubscriptionId",
-          "documentation":"<p>The subscription ID associated to the instance.</p>"
+        "AddonInstanceArn":{
+          "shape":"AddonInstanceArn",
+          "documentation":"<p>The Amazon Resource Name (ARN) of the Add On instance.</p>"
         },
         "CreatedTimestamp":{
           "shape":"Timestamp",
@@ -1686,6 +2345,120 @@
         }
       }
     },
+    "GetAddressListImportJobRequest":{
+      "type":"structure",
+      "required":["JobId"],
+      "members":{
+        "JobId":{
+          "shape":"JobId",
+          "documentation":"<p>The identifier of the import job that needs to be retrieved.</p>"
+        }
+      }
+    },
+    "GetAddressListImportJobResponse":{
+      "type":"structure",
+      "required":[
+        "JobId",
+        "Name",
+        "Status",
+        "PreSignedUrl",
+        "ImportDataFormat",
+        "AddressListId",
+        "CreatedTimestamp"
+      ],
+      "members":{
+        "JobId":{
+          "shape":"JobId",
+          "documentation":"<p>The identifier of the import job.</p>"
+        },
+        "Name":{
+          "shape":"JobName",
+          "documentation":"<p>A user-friendly name for the import job.</p>"
+        },
+        "Status":{
+          "shape":"ImportJobStatus",
+          "documentation":"<p>The status of the import job.</p>"
+        },
+        "PreSignedUrl":{
+          "shape":"PreSignedUrl",
+          "documentation":"<p>The pre-signed URL target for uploading the input file.</p>"
+        },
+        "ImportedItemsCount":{
+          "shape":"JobItemsCount",
+          "documentation":"<p>The number of input addresses successfully imported into the address list.</p>"
+        },
+        "FailedItemsCount":{
+          "shape":"JobItemsCount",
+          "documentation":"<p>The number of input addresses that failed to be imported into the address list.</p>"
+        },
+        "ImportDataFormat":{
+          "shape":"ImportDataFormat",
+          "documentation":"<p>The format of the input for an import job.</p>"
+        },
+        "AddressListId":{
+          "shape":"AddressListId",
+          "documentation":"<p>The unique identifier of the address list the import job was created for.</p>"
+        },
+        "CreatedTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The timestamp of when the import job was created.</p>"
+        },
+        "StartTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The timestamp of when the import job was started.</p>"
+        },
+        "CompletedTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The timestamp of when the import job was completed.</p>"
+        },
+        "Error":{
+          "shape":"ErrorMessage",
+          "documentation":"<p>The reason for failure of an import job.</p>"
+        }
+      }
+    },
+    "GetAddressListRequest":{
+      "type":"structure",
+      "required":["AddressListId"],
+      "members":{
+        "AddressListId":{
+          "shape":"AddressListId",
+          "documentation":"<p>The identifier of an existing address list resource to be retrieved.</p>"
+        }
+      }
+    },
+    "GetAddressListResponse":{
+      "type":"structure",
+      "required":[
+        "AddressListId",
+        "AddressListArn",
+        "AddressListName",
+        "CreatedTimestamp",
+        "LastUpdatedTimestamp"
+      ],
+      "members":{
+        "AddressListId":{
+          "shape":"AddressListId",
+          "documentation":"<p>The identifier of the address list resource.</p>"
+        },
+        "AddressListArn":{
+          "shape":"AddressListArn",
+          "documentation":"<p>The Amazon Resource Name (ARN) of the address list resource.</p>"
+        },
+        "AddressListName":{
+          "shape":"AddressListName",
+          "documentation":"<p>A user-friendly name for the address list resource.</p>"
+        },
+        "CreatedTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The date of when then address list was created.</p>"
+        },
+        "LastUpdatedTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The date of when the address list was last updated.</p>"
+        }
+      }
+    },
     "GetArchiveExportRequest":{
       "type":"structure",
       "required":["ExportId"],
@@ -1704,10 +2477,6 @@
           "shape":"ArchiveId",
           "documentation":"<p>The identifier of the archive the email export was performed from.</p>"
         },
-        "ExportDestinationConfiguration":{
-          "shape":"ExportDestinationConfiguration",
-          "documentation":"<p>Where the exported emails are being delivered.</p>"
-        },
         "Filters":{
           "shape":"ArchiveFilters",
           "documentation":"<p>The criteria used to filter emails included in the export.</p>"
@@ -1716,17 +2485,21 @@
           "shape":"Timestamp",
           "documentation":"<p>The start of the timestamp range the exported emails cover.</p>"
         },
+        "ToTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The end of the date range the exported emails cover.</p>"
+        },
         "MaxResults":{
           "shape":"ExportMaxResults",
           "documentation":"<p>The maximum number of email items included in the export.</p>"
         },
+        "ExportDestinationConfiguration":{
+          "shape":"ExportDestinationConfiguration",
+          "documentation":"<p>Where the exported emails are being delivered.</p>"
+        },
         "Status":{
           "shape":"ExportStatus",
           "documentation":"<p>The current status of the export job.</p>"
-        },
-        "ToTimestamp":{
-          "shape":"Timestamp",
-          "documentation":"<p>The end of the date range the exported emails cover.</p>"
         }
       },
       "documentation":"<p>The response containing details of the specified archive export job.</p>"
@@ -1766,10 +2539,6 @@
     "GetArchiveMessageResponse":{
       "type":"structure",
       "members":{
-        "Envelope":{
-          "shape":"Envelope",
-          "documentation":"<p>The SMTP envelope information of the email.</p>"
-        },
         "MessageDownloadLink":{
           "shape":"S3PresignedURL",
           "documentation":"<p>A pre-signed URL to temporarily download the full message content.</p>"
@@ -1777,6 +2546,14 @@
         "Metadata":{
           "shape":"Metadata",
           "documentation":"<p>The metadata about the email.</p>"
+        },
+        "Envelope":{
+          "shape":"Envelope",
+          "documentation":"<p>The SMTP envelope information of the email.</p>"
+        },
+        "Thread":{
+          "shape":"ArchiveMessageThread",
+          "documentation":"<p>The conversation of the message in this archive. This member is absent when the message has no conversation.</p>"
         }
       },
       "documentation":"<p>The response containing details about the requested archived email message.</p>"
@@ -1795,17 +2572,13 @@
     "GetArchiveResponse":{
       "type":"structure",
       "required":[
-        "ArchiveArn",
         "ArchiveId",
         "ArchiveName",
+        "ArchiveArn",
         "ArchiveState",
         "Retention"
       ],
       "members":{
-        "ArchiveArn":{
-          "shape":"ArchiveArn",
-          "documentation":"<p>The Amazon Resource Name (ARN) of the archive.</p>"
-        },
         "ArchiveId":{
           "shape":"ArchiveIdString",
           "documentation":"<p>The unique identifier of the archive.</p>"
@@ -1814,25 +2587,29 @@
           "shape":"ArchiveNameString",
           "documentation":"<p>The unique name assigned to the archive.</p>"
         },
+        "ArchiveArn":{
+          "shape":"ArchiveArn",
+          "documentation":"<p>The Amazon Resource Name (ARN) of the archive.</p>"
+        },
         "ArchiveState":{
           "shape":"ArchiveState",
           "documentation":"<p>The current state of the archive:</p> <ul> <li> <p> <code>ACTIVE</code> – The archive is ready and available for use. </p> </li> <li> <p> <code>PENDING_DELETION</code> – The archive has been marked for deletion and will be permanently deleted in 30 days. No further modifications can be made in this state. </p> </li> </ul>"
+        },
+        "Retention":{
+          "shape":"ArchiveRetention",
+          "documentation":"<p>The retention period for emails in this archive.</p>"
         },
         "CreatedTimestamp":{
           "shape":"Timestamp",
           "documentation":"<p>The timestamp of when the archive was created.</p>"
         },
-        "KmsKeyArn":{
-          "shape":"KmsKeyArn",
-          "documentation":"<p>The Amazon Resource Name (ARN) of the KMS key used to encrypt the archive.</p>"
-        },
         "LastUpdatedTimestamp":{
           "shape":"Timestamp",
           "documentation":"<p>The timestamp of when the archive was modified.</p>"
         },
-        "Retention":{
-          "shape":"ArchiveRetention",
-          "documentation":"<p>The retention period for emails in this archive.</p>"
+        "KmsKeyArn":{
+          "shape":"KmsKeyArn",
+          "documentation":"<p>The Amazon Resource Name (ARN) of the KMS key used to encrypt the archive.</p>"
         }
       },
       "documentation":"<p>The response containing details of the requested archive.</p>"
@@ -1863,6 +2640,10 @@
           "shape":"Timestamp",
           "documentation":"<p>The start timestamp of the range the searched emails cover.</p>"
         },
+        "ToTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The end timestamp of the range the searched emails cover.</p>"
+        },
         "MaxResults":{
           "shape":"SearchMaxResults",
           "documentation":"<p>The maximum number of search results to return.</p>"
@@ -1870,10 +2651,6 @@
         "Status":{
           "shape":"SearchStatus",
           "documentation":"<p>The current status of the search job.</p>"
-        },
-        "ToTimestamp":{
-          "shape":"Timestamp",
-          "documentation":"<p>The end timestamp of the range the searched emails cover.</p>"
         }
       },
       "documentation":"<p>The response containing details of the specified archive search job.</p>"
@@ -1906,6 +2683,10 @@
         "IngressPointId":{
           "shape":"IngressPointId",
           "documentation":"<p>The identifier of an ingress endpoint.</p>"
+        },
+        "IncludeTrustStoreContents":{
+          "shape":"TrustStoreResponseOption",
+          "documentation":"<p>Whether to include the trust store contents in the response. Use INCLUDE to retrieve trust store certificate and CRL contents.</p>"
         }
       }
     },
@@ -1916,22 +2697,6 @@
         "IngressPointName"
       ],
       "members":{
-        "ARecord":{
-          "shape":"IngressPointARecord",
-          "documentation":"<p> The DNS A Record that identifies your ingress endpoint. Configure your DNS Mail Exchange (MX) record with this value to route emails to Mail Manager. </p>"
-        },
-        "CreatedTimestamp":{
-          "shape":"Timestamp",
-          "documentation":"<p>The timestamp of when the ingress endpoint was created.</p>"
-        },
-        "IngressPointArn":{
-          "shape":"IngressPointArn",
-          "documentation":"<p>The Amazon Resource Name (ARN) of the ingress endpoint resource.</p>"
-        },
-        "IngressPointAuthConfiguration":{
-          "shape":"IngressPointAuthConfiguration",
-          "documentation":"<p>The authentication configuration of the ingress endpoint resource.</p>"
-        },
         "IngressPointId":{
           "shape":"IngressPointId",
           "documentation":"<p>The identifier of an ingress endpoint resource.</p>"
@@ -1940,25 +2705,83 @@
           "shape":"IngressPointName",
           "documentation":"<p>A user friendly name for the ingress endpoint.</p>"
         },
-        "LastUpdatedTimestamp":{
-          "shape":"Timestamp",
-          "documentation":"<p>The timestamp of when the ingress endpoint was last updated.</p>"
-        },
-        "RuleSetId":{
-          "shape":"RuleSetId",
-          "documentation":"<p>The identifier of a rule set resource associated with the ingress endpoint.</p>"
+        "IngressPointArn":{
+          "shape":"IngressPointArn",
+          "documentation":"<p>The Amazon Resource Name (ARN) of the ingress endpoint resource.</p>"
         },
         "Status":{
           "shape":"IngressPointStatus",
           "documentation":"<p>The status of the ingress endpoint resource.</p>"
         },
+        "Type":{
+          "shape":"IngressPointType",
+          "documentation":"<p>The type of ingress endpoint.</p>"
+        },
+        "ARecord":{
+          "shape":"IngressPointARecord",
+          "documentation":"<p> The DNS A Record that identifies your ingress endpoint. Configure your DNS Mail Exchange (MX) record with this value to route emails to Mail Manager. </p>"
+        },
+        "RuleSetId":{
+          "shape":"RuleSetId",
+          "documentation":"<p>The identifier of a rule set resource associated with the ingress endpoint.</p>"
+        },
         "TrafficPolicyId":{
           "shape":"TrafficPolicyId",
           "documentation":"<p>The identifier of the traffic policy resource associated with the ingress endpoint.</p>"
         },
-        "Type":{
-          "shape":"IngressPointType",
-          "documentation":"<p>The type of ingress endpoint.</p>"
+        "IngressPointAuthConfiguration":{
+          "shape":"IngressPointAuthConfiguration",
+          "documentation":"<p>The authentication configuration of the ingress endpoint resource.</p>"
+        },
+        "NetworkConfiguration":{
+          "shape":"NetworkConfiguration",
+          "documentation":"<p>The network configuration for the ingress point.</p>"
+        },
+        "TlsPolicy":{
+          "shape":"TlsPolicy",
+          "documentation":"<p>The selected Transport Layer Security (TLS) policy of the ingress point.</p>"
+        },
+        "CreatedTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The timestamp of when the ingress endpoint was created.</p>"
+        },
+        "LastUpdatedTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The timestamp of when the ingress endpoint was last updated.</p>"
+        }
+      }
+    },
+    "GetMemberOfAddressListRequest":{
+      "type":"structure",
+      "required":[
+        "AddressListId",
+        "Address"
+      ],
+      "members":{
+        "AddressListId":{
+          "shape":"AddressListId",
+          "documentation":"<p>The unique identifier of the address list to retrieve the address from.</p>"
+        },
+        "Address":{
+          "shape":"Address",
+          "documentation":"<p>The address to be retrieved from the address list.</p>"
+        }
+      }
+    },
+    "GetMemberOfAddressListResponse":{
+      "type":"structure",
+      "required":[
+        "Address",
+        "CreatedTimestamp"
+      ],
+      "members":{
+        "Address":{
+          "shape":"Address",
+          "documentation":"<p>The address retrieved from the address list.</p>"
+        },
+        "CreatedTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The timestamp of when the address was created.</p>"
         }
       }
     },
@@ -1976,25 +2799,13 @@
       "type":"structure",
       "required":["RelayId"],
       "members":{
-        "Authentication":{
-          "shape":"RelayAuthentication",
-          "documentation":"<p>The authentication attribute—contains the secret ARN where the customer relay server credentials are stored. </p>"
-        },
-        "CreatedTimestamp":{
-          "shape":"Timestamp",
-          "documentation":"<p>The timestamp of when the relay was created.</p>"
-        },
-        "LastModifiedTimestamp":{
-          "shape":"Timestamp",
-          "documentation":"<p>The timestamp of when relay was last updated.</p>"
+        "RelayId":{
+          "shape":"RelayId",
+          "documentation":"<p>The unique relay identifier.</p>"
         },
         "RelayArn":{
           "shape":"RelayArn",
           "documentation":"<p>The Amazon Resource Name (ARN) of the relay.</p>"
-        },
-        "RelayId":{
-          "shape":"RelayId",
-          "documentation":"<p>The unique relay identifier.</p>"
         },
         "RelayName":{
           "shape":"RelayName",
@@ -2007,6 +2818,18 @@
         "ServerPort":{
           "shape":"RelayServerPort",
           "documentation":"<p>The destination relay server port.</p>"
+        },
+        "Authentication":{
+          "shape":"RelayAuthentication",
+          "documentation":"<p>The authentication attribute—contains the secret ARN where the customer relay server credentials are stored. </p>"
+        },
+        "CreatedTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The timestamp of when the relay was created.</p>"
+        },
+        "LastModifiedTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The timestamp of when relay was last updated.</p>"
         }
       }
     },
@@ -2023,14 +2846,26 @@
     "GetRuleSetResponse":{
       "type":"structure",
       "required":[
+        "RuleSetId",
+        "RuleSetArn",
+        "RuleSetName",
         "CreatedDate",
         "LastModificationDate",
-        "RuleSetArn",
-        "RuleSetId",
-        "RuleSetName",
         "Rules"
       ],
       "members":{
+        "RuleSetId":{
+          "shape":"RuleSetId",
+          "documentation":"<p>The identifier of the rule set resource.</p>"
+        },
+        "RuleSetArn":{
+          "shape":"RuleSetArn",
+          "documentation":"<p>The Amazon Resource Name (ARN) of the rule set resource.</p>"
+        },
+        "RuleSetName":{
+          "shape":"RuleSetName",
+          "documentation":"<p>A user-friendly name for the rule set resource.</p>"
+        },
         "CreatedDate":{
           "shape":"Timestamp",
           "documentation":"<p>The date of when then rule set was created.</p>"
@@ -2038,18 +2873,6 @@
         "LastModificationDate":{
           "shape":"Timestamp",
           "documentation":"<p>The date of when the rule set was last modified.</p>"
-        },
-        "RuleSetArn":{
-          "shape":"RuleSetArn",
-          "documentation":"<p>The Amazon Resource Name (ARN) of the rule set resource.</p>"
-        },
-        "RuleSetId":{
-          "shape":"RuleSetId",
-          "documentation":"<p>The identifier of the rule set resource.</p>"
-        },
-        "RuleSetName":{
-          "shape":"RuleSetName",
-          "documentation":"<p>A user-friendly name for the rule set resource.</p>"
         },
         "Rules":{
           "shape":"Rules",
@@ -2070,41 +2893,41 @@
     "GetTrafficPolicyResponse":{
       "type":"structure",
       "required":[
-        "TrafficPolicyId",
-        "TrafficPolicyName"
+        "TrafficPolicyName",
+        "TrafficPolicyId"
       ],
       "members":{
-        "CreatedTimestamp":{
-          "shape":"Timestamp",
-          "documentation":"<p>The timestamp of when the traffic policy was created.</p>"
-        },
-        "DefaultAction":{
-          "shape":"AcceptAction",
-          "documentation":"<p>The default action of the traffic policy.</p>"
-        },
-        "LastUpdatedTimestamp":{
-          "shape":"Timestamp",
-          "documentation":"<p>The timestamp of when the traffic policy was last updated.</p>"
-        },
-        "MaxMessageSizeBytes":{
-          "shape":"MaxMessageSizeBytes",
-          "documentation":"<p>The maximum message size in bytes of email which is allowed in by this traffic policy—anything larger will be blocked.</p>"
-        },
-        "PolicyStatements":{
-          "shape":"PolicyStatementList",
-          "documentation":"<p>The list of conditions which are in the traffic policy resource.</p>"
-        },
-        "TrafficPolicyArn":{
-          "shape":"TrafficPolicyArn",
-          "documentation":"<p>The Amazon Resource Name (ARN) of the traffic policy resource.</p>"
+        "TrafficPolicyName":{
+          "shape":"TrafficPolicyName",
+          "documentation":"<p>A user-friendly name for the traffic policy resource.</p>"
         },
         "TrafficPolicyId":{
           "shape":"TrafficPolicyId",
           "documentation":"<p>The identifier of the traffic policy resource.</p>"
         },
-        "TrafficPolicyName":{
-          "shape":"TrafficPolicyName",
-          "documentation":"<p>A user-friendly name for the traffic policy resource.</p>"
+        "TrafficPolicyArn":{
+          "shape":"TrafficPolicyArn",
+          "documentation":"<p>The Amazon Resource Name (ARN) of the traffic policy resource.</p>"
+        },
+        "PolicyStatements":{
+          "shape":"PolicyStatementList",
+          "documentation":"<p>The list of conditions which are in the traffic policy resource.</p>"
+        },
+        "MaxMessageSizeBytes":{
+          "shape":"MaxMessageSizeBytes",
+          "documentation":"<p>The maximum message size in bytes of email which is allowed in by this traffic policy—anything larger will be blocked.</p>"
+        },
+        "DefaultAction":{
+          "shape":"AcceptAction",
+          "documentation":"<p>The default action of the traffic policy.</p>"
+        },
+        "CreatedTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The timestamp of when the traffic policy was created.</p>"
+        },
+        "LastUpdatedTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The timestamp of when the traffic policy was last updated.</p>"
         }
       }
     },
@@ -2112,7 +2935,7 @@
       "type":"string",
       "max":64,
       "min":1,
-      "pattern":"^[xX]\\-[a-zA-Z0-9\\-]+$"
+      "pattern":"[xX]\\-[a-zA-Z0-9\\-]+"
     },
     "HeaderValue":{
       "type":"string",
@@ -2123,18 +2946,123 @@
       "type":"string",
       "max":2048,
       "min":20,
-      "pattern":"^[a-zA-Z0-9:_/+=,@.#-]+$"
+      "pattern":"[a-zA-Z0-9:_/+=,@.#-]+"
     },
     "IdOrArn":{
       "type":"string",
       "max":2048,
       "min":1,
-      "pattern":"^[a-zA-Z0-9:_/+=,@.#-]+$"
+      "pattern":"[a-zA-Z0-9:_/+=,@.#-]+"
     },
     "IdempotencyToken":{
       "type":"string",
       "max":128,
       "min":1
+    },
+    "ImportDataFormat":{
+      "type":"structure",
+      "required":["ImportDataType"],
+      "members":{
+        "ImportDataType":{
+          "shape":"ImportDataType",
+          "documentation":"<p>The type of file that would be passed as an input for the address list import job.</p>"
+        }
+      },
+      "documentation":"<p>The import data format contains the specifications of the input file that would be passed to the address list import job.</p>"
+    },
+    "ImportDataType":{
+      "type":"string",
+      "enum":[
+        "CSV",
+        "JSON"
+      ]
+    },
+    "ImportJob":{
+      "type":"structure",
+      "required":[
+        "JobId",
+        "Name",
+        "Status",
+        "PreSignedUrl",
+        "ImportDataFormat",
+        "AddressListId",
+        "CreatedTimestamp"
+      ],
+      "members":{
+        "JobId":{
+          "shape":"JobId",
+          "documentation":"<p>The identifier of the import job.</p>"
+        },
+        "Name":{
+          "shape":"JobName",
+          "documentation":"<p>A user-friendly name for the import job.</p>"
+        },
+        "Status":{
+          "shape":"ImportJobStatus",
+          "documentation":"<p>The status of the import job.</p>"
+        },
+        "PreSignedUrl":{
+          "shape":"PreSignedUrl",
+          "documentation":"<p>The pre-signed URL target for uploading the input file.</p>"
+        },
+        "ImportedItemsCount":{
+          "shape":"JobItemsCount",
+          "documentation":"<p>The number of addresses in the input that were successfully imported into the address list.</p>"
+        },
+        "FailedItemsCount":{
+          "shape":"JobItemsCount",
+          "documentation":"<p>The number of addresses in the input that failed to get imported into address list.</p>"
+        },
+        "ImportDataFormat":{
+          "shape":"ImportDataFormat",
+          "documentation":"<p>The format of the input for the import job.</p>"
+        },
+        "AddressListId":{
+          "shape":"AddressListId",
+          "documentation":"<p>The unique identifier of the address list the import job was created for.</p>"
+        },
+        "CreatedTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The timestamp of when the import job was created.</p>"
+        },
+        "StartTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The timestamp of when the import job was started.</p>"
+        },
+        "CompletedTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The timestamp of when the import job was completed.</p>"
+        },
+        "Error":{
+          "shape":"ErrorMessage",
+          "documentation":"<p>The reason for failure of an import job.</p>"
+        }
+      },
+      "documentation":"<p>Details about an import job.</p>"
+    },
+    "ImportJobStatus":{
+      "type":"string",
+      "enum":[
+        "CREATED",
+        "PROCESSING",
+        "COMPLETED",
+        "FAILED",
+        "STOPPED"
+      ]
+    },
+    "ImportJobs":{
+      "type":"list",
+      "member":{"shape":"ImportJob"}
+    },
+    "IngressAddressListArnList":{
+      "type":"list",
+      "member":{"shape":"AddressListArn"},
+      "max":1,
+      "min":1
+    },
+    "IngressAddressListEmailAttribute":{
+      "type":"string",
+      "enum":["RECIPIENT"]
     },
     "IngressAnalysis":{
       "type":"structure",
@@ -2185,6 +3113,10 @@
         "Analysis":{
           "shape":"IngressAnalysis",
           "documentation":"<p>The structure type for a boolean condition stating the Add On ARN and its returned value.</p>"
+        },
+        "IsInAddressList":{
+          "shape":"IngressIsInAddressList",
+          "documentation":"<p>The structure type for a boolean condition that provides the address lists to evaluate incoming traffic on.</p>"
         }
       },
       "documentation":"<p>The union type representing the allowed types of operands for a boolean condition.</p>",
@@ -2235,26 +3167,78 @@
       },
       "documentation":"<p>The union type representing the allowed types for the left hand side of an IP condition.</p>"
     },
+    "IngressIpv6Attribute":{
+      "type":"string",
+      "enum":["SENDER_IPV6"]
+    },
+    "IngressIpv6Expression":{
+      "type":"structure",
+      "required":[
+        "Evaluate",
+        "Operator",
+        "Values"
+      ],
+      "members":{
+        "Evaluate":{
+          "shape":"IngressIpv6ToEvaluate",
+          "documentation":"<p>The left hand side argument of an IPv6 condition expression.</p>"
+        },
+        "Operator":{
+          "shape":"IngressIpOperator",
+          "documentation":"<p>The matching operator for an IPv6 condition expression.</p>"
+        },
+        "Values":{
+          "shape":"Ipv6Cidrs",
+          "documentation":"<p>The right hand side argument of an IPv6 condition expression.</p>"
+        }
+      },
+      "documentation":"<p>The union type representing the allowed types for the left hand side of an IPv6 condition.</p>"
+    },
+    "IngressIpv6ToEvaluate":{
+      "type":"structure",
+      "members":{
+        "Attribute":{
+          "shape":"IngressIpv6Attribute",
+          "documentation":"<p>An enum type representing the allowed attribute types for an IPv6 condition.</p>"
+        }
+      },
+      "documentation":"<p>The structure for an IPv6 based condition matching on the incoming mail.</p>",
+      "union":true
+    },
+    "IngressIsInAddressList":{
+      "type":"structure",
+      "required":[
+        "Attribute",
+        "AddressLists"
+      ],
+      "members":{
+        "Attribute":{
+          "shape":"IngressAddressListEmailAttribute",
+          "documentation":"<p>The email attribute that needs to be evaluated against the address list.</p>"
+        },
+        "AddressLists":{
+          "shape":"IngressAddressListArnList",
+          "documentation":"<p>The address lists that will be used for evaluation.</p>"
+        }
+      },
+      "documentation":"<p>The address lists and the address list attribute value that is evaluated in a policy statement's conditional expression to either deny or block the incoming email.</p>"
+    },
     "IngressPoint":{
       "type":"structure",
       "required":[
-        "IngressPointId",
         "IngressPointName",
+        "IngressPointId",
         "Status",
         "Type"
       ],
       "members":{
-        "ARecord":{
-          "shape":"IngressPointARecord",
-          "documentation":"<p> The DNS A Record that identifies your ingress endpoint. Configure your DNS Mail Exchange (MX) record with this value to route emails to Mail Manager. </p>"
+        "IngressPointName":{
+          "shape":"IngressPointName",
+          "documentation":"<p>A user friendly name for the ingress endpoint resource.</p>"
         },
         "IngressPointId":{
           "shape":"IngressPointId",
           "documentation":"<p>The identifier of the ingress endpoint resource.</p>"
-        },
-        "IngressPointName":{
-          "shape":"IngressPointName",
-          "documentation":"<p>A user friendly name for the ingress endpoint resource.</p>"
         },
         "Status":{
           "shape":"IngressPointStatus",
@@ -2263,6 +3247,18 @@
         "Type":{
           "shape":"IngressPointType",
           "documentation":"<p>The type of ingress endpoint resource.</p>"
+        },
+        "ARecord":{
+          "shape":"IngressPointARecord",
+          "documentation":"<p> The DNS A Record that identifies your ingress endpoint. Configure your DNS Mail Exchange (MX) record with this value to route emails to Mail Manager. </p>"
+        },
+        "RuleSetId":{
+          "shape":"RuleSetId",
+          "documentation":"<p>The identifier of the rule set resource associated with the ingress endpoint.</p>"
+        },
+        "TrafficPolicyId":{
+          "shape":"TrafficPolicyId",
+          "documentation":"<p>The identifier of the traffic policy resource associated with the ingress endpoint.</p>"
         }
       },
       "documentation":"<p>The structure of an ingress endpoint resource.</p>"
@@ -2279,6 +3275,10 @@
         "SecretArn":{
           "shape":"SecretArn",
           "documentation":"<p>The ingress endpoint SecretsManager::Secret ARN configuration for the ingress endpoint resource.</p>"
+        },
+        "TlsAuthConfiguration":{
+          "shape":"TlsAuthConfiguration",
+          "documentation":"<p>The mutual TLS authentication configuration for the ingress endpoint resource.</p>"
         }
       },
       "documentation":"<p>The authentication configuration for the ingress endpoint resource.</p>"
@@ -2286,13 +3286,17 @@
     "IngressPointConfiguration":{
       "type":"structure",
       "members":{
+        "SmtpPassword":{
+          "shape":"SmtpPassword",
+          "documentation":"<p>The password of the ingress endpoint resource.</p>"
+        },
         "SecretArn":{
           "shape":"SecretArn",
           "documentation":"<p>The SecretsManager::Secret ARN of the ingress endpoint resource.</p>"
         },
-        "SmtpPassword":{
-          "shape":"SmtpPassword",
-          "documentation":"<p>The password of the ingress endpoint resource.</p>"
+        "TlsAuthConfiguration":{
+          "shape":"TlsAuthConfiguration",
+          "documentation":"<p>The mutual TLS authentication configuration of the ingress endpoint resource.</p>"
         }
       },
       "documentation":"<p>The configuration of the ingress endpoint resource.</p>",
@@ -2307,22 +3311,22 @@
       "type":"string",
       "max":63,
       "min":3,
-      "pattern":"^[A-Za-z0-9_\\-]+$"
+      "pattern":"[A-Za-z0-9_\\-]+"
     },
     "IngressPointPasswordConfiguration":{
       "type":"structure",
       "members":{
-        "PreviousSmtpPasswordExpiryTimestamp":{
-          "shape":"Timestamp",
-          "documentation":"<p>The previous password expiry timestamp of the ingress endpoint resource.</p>"
+        "SmtpPasswordVersion":{
+          "shape":"String",
+          "documentation":"<p>The current password expiry timestamp of the ingress endpoint resource.</p>"
         },
         "PreviousSmtpPasswordVersion":{
           "shape":"String",
           "documentation":"<p>The previous password version of the ingress endpoint resource.</p>"
         },
-        "SmtpPasswordVersion":{
-          "shape":"String",
-          "documentation":"<p>The current password expiry timestamp of the ingress endpoint resource.</p>"
+        "PreviousSmtpPasswordExpiryTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The previous password expiry timestamp of the ingress endpoint resource.</p>"
         }
       },
       "documentation":"<p>The password configuration of the ingress endpoint resource.</p>"
@@ -2335,7 +3339,8 @@
         "UPDATING",
         "ACTIVE",
         "CLOSED",
-        "FAILED"
+        "FAILED",
+        "ASSOCIATED_VPC_ENDPOINT_DOES_NOT_EXIST"
       ]
     },
     "IngressPointStatusToUpdate":{
@@ -2349,7 +3354,8 @@
       "type":"string",
       "enum":[
         "OPEN",
-        "AUTH"
+        "AUTH",
+        "MTLS"
       ]
     },
     "IngressPointsList":{
@@ -2399,6 +3405,10 @@
         "Attribute":{
           "shape":"IngressStringEmailAttribute",
           "documentation":"<p>The enum type representing the allowed attribute types for a string condition.</p>"
+        },
+        "Analysis":{
+          "shape":"IngressAnalysis",
+          "documentation":"<p>The structure type for a string condition stating the Add On ARN and its returned value.</p>"
         }
       },
       "documentation":"<p>The union type representing the allowed types for the left hand side of a string condition.</p>",
@@ -2460,23 +3470,117 @@
       "type":"integer",
       "box":true
     },
+    "InvokeLambdaAction":{
+      "type":"structure",
+      "required":[
+        "FunctionArn",
+        "InvocationType",
+        "RoleArn"
+      ],
+      "members":{
+        "ActionFailurePolicy":{
+          "shape":"ActionFailurePolicy",
+          "documentation":"<p>A policy that states what to do in the case of failure. The action will fail if there are configuration errors. For example, the Amazon Web Services Lambda function no longer exists.</p>"
+        },
+        "FunctionArn":{
+          "shape":"LambdaFunctionArn",
+          "documentation":"<p>The Amazon Resource Name (ARN) of the Lambda function to invoke.</p>"
+        },
+        "InvocationType":{
+          "shape":"LambdaInvocationType",
+          "documentation":"<p>The invocation type of the Lambda function. Use EVENT for asynchronous invocation or REQUEST_RESPONSE for synchronous invocation.</p>"
+        },
+        "RoleArn":{
+          "shape":"IamRoleArn",
+          "documentation":"<p>The Amazon Resource Name (ARN) of the IAM role to use to invoke the Lambda function.</p>"
+        },
+        "RetryTimeMinutes":{
+          "shape":"LambdaRetryTimeMinutes",
+          "documentation":"<p>The maximum time in minutes that the email processing can be retried if the Lambda invocation fails. The maximum value is 2160 minutes (36 hours).</p>"
+        }
+      },
+      "documentation":"<p>The action to invoke an Amazon Web Services Lambda function for processing the email.</p>"
+    },
+    "IpType":{
+      "type":"string",
+      "enum":[
+        "IPV4",
+        "DUAL_STACK"
+      ]
+    },
     "Ipv4Cidr":{
       "type":"string",
-      "pattern":"^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)/([0-9]|[12][0-9]|3[0-2])$"
+      "pattern":"((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)/([0-9]|[12][0-9]|3[0-2])"
     },
     "Ipv4Cidrs":{
       "type":"list",
       "member":{"shape":"Ipv4Cidr"}
     },
+    "Ipv6Cidr":{
+      "type":"string",
+      "max":49,
+      "min":0,
+      "pattern":"(([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,7}:|([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2}|([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3}|([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4}|([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:((:[0-9a-fA-F]{1,4}){1,6})|:((:[0-9a-fA-F]{1,4}){1,7}|:))\\/(12[0-8]|1[0-1][0-9]|[1-9][0-9]|[0-9])"
+    },
+    "Ipv6Cidrs":{
+      "type":"list",
+      "member":{"shape":"Ipv6Cidr"}
+    },
+    "JobId":{
+      "type":"string",
+      "max":255,
+      "min":1,
+      "pattern":"[a-zA-Z0-9-]+"
+    },
+    "JobItemsCount":{
+      "type":"integer",
+      "box":true
+    },
+    "JobName":{
+      "type":"string",
+      "max":255,
+      "min":1,
+      "pattern":"[a-zA-Z0-9_.-]+"
+    },
     "KmsKeyArn":{
       "type":"string",
-      "pattern":"^arn:aws(|-cn|-us-gov):kms:[a-z0-9-]{1,20}:[0-9]{12}:(key|alias)/.+$"
+      "pattern":"arn:aws(|-cn|-us-gov|-eusc):kms:[a-z0-9-]{1,20}:[0-9]{12}:(key|alias)/.+"
     },
     "KmsKeyId":{
       "type":"string",
       "max":2048,
       "min":20,
-      "pattern":"^[a-zA-Z0-9-:/]+$"
+      "pattern":"[a-zA-Z0-9-:/]+"
+    },
+    "LambdaFunctionArn":{
+      "type":"string",
+      "max":2048,
+      "min":20,
+      "pattern":"[a-zA-Z0-9:_/+=,@.#-]+"
+    },
+    "LambdaInvocationType":{
+      "type":"string",
+      "enum":[
+        "EVENT",
+        "REQUEST_RESPONSE"
+      ]
+    },
+    "LambdaReplyEngine":{
+      "type":"structure",
+      "required":["FunctionArn"],
+      "members":{
+        "FunctionArn":{
+          "shape":"LambdaFunctionArn",
+          "documentation":"<p>The Amazon Resource Name (ARN) of the Lambda function to invoke.</p>"
+        }
+      },
+      "documentation":"<p>The Amazon Web Services Lambda function that generates the reply.</p>"
+    },
+    "LambdaRetryTimeMinutes":{
+      "type":"integer",
+      "box":true,
+      "max":2160,
+      "min":0
     },
     "ListAddonInstancesRequest":{
       "type":"structure",
@@ -2523,6 +3627,65 @@
         "AddonSubscriptions":{
           "shape":"AddonSubscriptions",
           "documentation":"<p>The list of ingress endpoints.</p>"
+        },
+        "NextToken":{
+          "shape":"PaginationToken",
+          "documentation":"<p>If NextToken is returned, there are more results available. The value of NextToken is a unique pagination token for each page. Make the call again using the returned token to retrieve the next page.</p>"
+        }
+      }
+    },
+    "ListAddressListImportJobsRequest":{
+      "type":"structure",
+      "required":["AddressListId"],
+      "members":{
+        "AddressListId":{
+          "shape":"AddressListId",
+          "documentation":"<p>The unique identifier of the address list for listing import jobs.</p>"
+        },
+        "NextToken":{
+          "shape":"PaginationToken",
+          "documentation":"<p>If you received a pagination token from a previous call to this API, you can provide it here to continue paginating through the next page of results.</p>"
+        },
+        "PageSize":{
+          "shape":"PageSize",
+          "documentation":"<p>The maximum number of import jobs that are returned per call. You can use NextToken to retrieve the next page of jobs.</p>"
+        }
+      }
+    },
+    "ListAddressListImportJobsResponse":{
+      "type":"structure",
+      "required":["ImportJobs"],
+      "members":{
+        "ImportJobs":{
+          "shape":"ImportJobs",
+          "documentation":"<p>The list of import jobs.</p>"
+        },
+        "NextToken":{
+          "shape":"PaginationToken",
+          "documentation":"<p>If NextToken is returned, there are more results available. The value of NextToken is a unique pagination token for each page. Make the call again using the returned token to retrieve the next page.</p>"
+        }
+      }
+    },
+    "ListAddressListsRequest":{
+      "type":"structure",
+      "members":{
+        "NextToken":{
+          "shape":"PaginationToken",
+          "documentation":"<p>If you received a pagination token from a previous call to this API, you can provide it here to continue paginating through the next page of results.</p>"
+        },
+        "PageSize":{
+          "shape":"PageSize",
+          "documentation":"<p>The maximum number of address list resources that are returned per call. You can use NextToken to retrieve the next page of address lists.</p>"
+        }
+      }
+    },
+    "ListAddressListsResponse":{
+      "type":"structure",
+      "required":["AddressLists"],
+      "members":{
+        "AddressLists":{
+          "shape":"AddressLists",
+          "documentation":"<p>The list of address lists.</p>"
         },
         "NextToken":{
           "shape":"PaginationToken",
@@ -2585,13 +3748,13 @@
     "ListArchiveSearchesResponse":{
       "type":"structure",
       "members":{
-        "NextToken":{
-          "shape":"PaginationToken",
-          "documentation":"<p>If present, use to retrieve the next page of results.</p>"
-        },
         "Searches":{
           "shape":"SearchSummaryList",
           "documentation":"<p>The list of search job identifiers and statuses.</p>"
+        },
+        "NextToken":{
+          "shape":"PaginationToken",
+          "documentation":"<p>If present, use to retrieve the next page of results.</p>"
         }
       },
       "documentation":"<p>The response containing a list of archive search jobs and their statuses.</p>"
@@ -2628,13 +3791,13 @@
     "ListIngressPointsRequest":{
       "type":"structure",
       "members":{
-        "NextToken":{
-          "shape":"PaginationToken",
-          "documentation":"<p>If you received a pagination token from a previous call to this API, you can provide it here to continue paginating through the next page of results.</p>"
-        },
         "PageSize":{
           "shape":"PageSize",
           "documentation":"<p>The maximum number of ingress endpoint resources that are returned per call. You can use NextToken to obtain further ingress endpoints.</p>"
+        },
+        "NextToken":{
+          "shape":"PaginationToken",
+          "documentation":"<p>If you received a pagination token from a previous call to this API, you can provide it here to continue paginating through the next page of results.</p>"
         }
       }
     },
@@ -2651,16 +3814,52 @@
         }
       }
     },
-    "ListRelaysRequest":{
+    "ListMembersOfAddressListRequest":{
       "type":"structure",
+      "required":["AddressListId"],
       "members":{
+        "AddressListId":{
+          "shape":"AddressListId",
+          "documentation":"<p>The unique identifier of the address list to list the addresses from.</p>"
+        },
+        "Filter":{
+          "shape":"AddressFilter",
+          "documentation":"<p>Filter to be used to limit the results.</p>"
+        },
         "NextToken":{
           "shape":"PaginationToken",
           "documentation":"<p>If you received a pagination token from a previous call to this API, you can provide it here to continue paginating through the next page of results.</p>"
         },
         "PageSize":{
+          "shape":"AddressPageSize",
+          "documentation":"<p>The maximum number of address list members that are returned per call. You can use NextToken to retrieve the next page of members.</p>"
+        }
+      }
+    },
+    "ListMembersOfAddressListResponse":{
+      "type":"structure",
+      "required":["Addresses"],
+      "members":{
+        "Addresses":{
+          "shape":"SavedAddresses",
+          "documentation":"<p>The list of addresses.</p>"
+        },
+        "NextToken":{
+          "shape":"PaginationToken",
+          "documentation":"<p>If NextToken is returned, there are more results available. The value of NextToken is a unique pagination token for each page. Make the call again using the returned token to retrieve the next page.</p>"
+        }
+      }
+    },
+    "ListRelaysRequest":{
+      "type":"structure",
+      "members":{
+        "PageSize":{
           "shape":"Integer",
           "documentation":"<p>The number of relays to be returned in one request.</p>"
+        },
+        "NextToken":{
+          "shape":"PaginationToken",
+          "documentation":"<p>If you received a pagination token from a previous call to this API, you can provide it here to continue paginating through the next page of results.</p>"
         }
       }
     },
@@ -2668,19 +3867,23 @@
       "type":"structure",
       "required":["Relays"],
       "members":{
-        "NextToken":{
-          "shape":"PaginationToken",
-          "documentation":"<p>If NextToken is returned, there are more results available. The value of NextToken is a unique pagination token for each page. Make the call again using the returned token to retrieve the next page.</p>"
-        },
         "Relays":{
           "shape":"Relays",
           "documentation":"<p>The list of returned relays.</p>"
+        },
+        "NextToken":{
+          "shape":"PaginationToken",
+          "documentation":"<p>If NextToken is returned, there are more results available. The value of NextToken is a unique pagination token for each page. Make the call again using the returned token to retrieve the next page.</p>"
         }
       }
     },
     "ListRuleSetsRequest":{
       "type":"structure",
       "members":{
+        "Filter":{
+          "shape":"RuleSetFilter",
+          "documentation":"<p>The filters to apply to the list. Each key is a filter name and each value is a filter value. The only supported key is <code>CONTAINS_ACTION_TYPE</code>. For example, the key <code>CONTAINS_ACTION_TYPE</code> with the value <code>REPLY</code> returns only the rule sets that contain at least one Reply action.</p>"
+        },
         "NextToken":{
           "shape":"PaginationToken",
           "documentation":"<p>If you received a pagination token from a previous call to this API, you can provide it here to continue paginating through the next page of results.</p>"
@@ -2695,13 +3898,13 @@
       "type":"structure",
       "required":["RuleSets"],
       "members":{
-        "NextToken":{
-          "shape":"PaginationToken",
-          "documentation":"<p>If NextToken is returned, there are more results available. The value of NextToken is a unique pagination token for each page. Make the call again using the returned token to retrieve the next page.</p>"
-        },
         "RuleSets":{
           "shape":"RuleSets",
           "documentation":"<p>The list of rule sets.</p>"
+        },
+        "NextToken":{
+          "shape":"PaginationToken",
+          "documentation":"<p>If NextToken is returned, there are more results available. The value of NextToken is a unique pagination token for each page. Make the call again using the returned token to retrieve the next page.</p>"
         }
       }
     },
@@ -2728,26 +3931,26 @@
     "ListTrafficPoliciesRequest":{
       "type":"structure",
       "members":{
-        "NextToken":{
-          "shape":"PaginationToken",
-          "documentation":"<p>If you received a pagination token from a previous call to this API, you can provide it here to continue paginating through the next page of results.</p>"
-        },
         "PageSize":{
           "shape":"PageSize",
           "documentation":"<p>The maximum number of traffic policy resources that are returned per call. You can use NextToken to obtain further traffic policies.</p>"
+        },
+        "NextToken":{
+          "shape":"PaginationToken",
+          "documentation":"<p>If you received a pagination token from a previous call to this API, you can provide it here to continue paginating through the next page of results.</p>"
         }
       }
     },
     "ListTrafficPoliciesResponse":{
       "type":"structure",
       "members":{
-        "NextToken":{
-          "shape":"PaginationToken",
-          "documentation":"<p>If NextToken is returned, there are more results available. The value of NextToken is a unique pagination token for each page. Make the call again using the returned token to retrieve the next page.</p>"
-        },
         "TrafficPolicies":{
           "shape":"TrafficPolicyList",
           "documentation":"<p>The list of traffic policies.</p>"
+        },
+        "NextToken":{
+          "shape":"PaginationToken",
+          "documentation":"<p>If NextToken is returned, there are more results available. The value of NextToken is a unique pagination token for each page. Make the call again using the returned token to retrieve the next page.</p>"
         }
       }
     },
@@ -2766,6 +3969,10 @@
     "MessageBody":{
       "type":"structure",
       "members":{
+        "Text":{
+          "shape":"String",
+          "documentation":"<p>The plain text body content of the message.</p>"
+        },
         "Html":{
           "shape":"String",
           "documentation":"<p>The HTML body content of the message.</p>"
@@ -2773,10 +3980,6 @@
         "MessageMalformed":{
           "shape":"Boolean",
           "documentation":"<p>A flag indicating if the email was malformed.</p>"
-        },
-        "Text":{
-          "shape":"String",
-          "documentation":"<p>The plain text body content of the message.</p>"
         }
       },
       "documentation":"<p>The textual body content of an email message.</p>"
@@ -2784,9 +3987,17 @@
     "Metadata":{
       "type":"structure",
       "members":{
+        "Timestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The timestamp of when the email was received.</p>"
+        },
         "IngressPointId":{
           "shape":"IngressPointId",
           "documentation":"<p>The ID of the ingress endpoint through which the email was received.</p>"
+        },
+        "TrafficPolicyId":{
+          "shape":"TrafficPolicyId",
+          "documentation":"<p>The ID of the traffic policy that was in effect when the email was received.</p>"
         },
         "RuleSetId":{
           "shape":"RuleSetId",
@@ -2800,10 +4011,6 @@
           "shape":"SenderIpAddress",
           "documentation":"<p>The IP address of the host from which the email was received.</p>"
         },
-        "Timestamp":{
-          "shape":"Timestamp",
-          "documentation":"<p>The timestamp of when the email was received.</p>"
-        },
         "TlsCipherSuite":{
           "shape":"String",
           "documentation":"<p>The TLS cipher suite used to communicate with the host from which the email was received.</p>"
@@ -2812,27 +4019,57 @@
           "shape":"String",
           "documentation":"<p>The TLS protocol used to communicate with the host from which the email was received.</p>"
         },
-        "TrafficPolicyId":{
-          "shape":"TrafficPolicyId",
-          "documentation":"<p>The ID of the traffic policy that was in effect when the email was received.</p>"
+        "SendingMethod":{
+          "shape":"String",
+          "documentation":"<p>The name of the API call used when sent through a configuration set with archiving enabled.</p>"
+        },
+        "SourceIdentity":{
+          "shape":"String",
+          "documentation":"<p>The identity name used to authorize the sending action when sent through a configuration set with archiving enabled.</p>"
+        },
+        "SendingPool":{
+          "shape":"String",
+          "documentation":"<p>The name of the dedicated IP pool used when sent through a configuration set with archiving enabled.</p>"
+        },
+        "ConfigurationSet":{
+          "shape":"String",
+          "documentation":"<p>The name of the configuration set used when sent through a configuration set with archiving enabled.</p>"
+        },
+        "SourceArn":{
+          "shape":"String",
+          "documentation":"<p>Specifies the archived email source, identified by either a Rule Set's ARN with an Archive action, or a Configuration Set's Archive ARN.</p>"
         }
       },
       "documentation":"<p>The metadata about the email.</p>"
     },
     "MimeHeaderAttribute":{
       "type":"string",
-      "pattern":"^X-[a-zA-Z0-9-]{1,256}$"
+      "pattern":"X-[a-zA-Z0-9-]{1,256}"
     },
     "NameOrArn":{
       "type":"string",
       "max":2048,
       "min":1,
-      "pattern":"^[a-zA-Z0-9:_/+=,@.#-]+$"
+      "pattern":"[a-zA-Z0-9:_/+=,@.#-]+"
+    },
+    "NetworkConfiguration":{
+      "type":"structure",
+      "members":{
+        "PublicNetworkConfiguration":{
+          "shape":"PublicNetworkConfiguration",
+          "documentation":"<p>Specifies the network configuration for the public ingress point.</p>"
+        },
+        "PrivateNetworkConfiguration":{
+          "shape":"PrivateNetworkConfiguration",
+          "documentation":"<p>Specifies the network configuration for the private ingress point.</p>"
+        }
+      },
+      "documentation":"<p>The network type (IPv4-only, Dual-Stack, PrivateLink) of the ingress endpoint resource.</p>",
+      "union":true
     },
     "NoAuthentication":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>Explicitly indicate that the relay destination server does not require SMTP credential authentication.</p>"
     },
     "PageSize":{
@@ -2849,21 +4086,25 @@
     "PolicyCondition":{
       "type":"structure",
       "members":{
-        "BooleanExpression":{
-          "shape":"IngressBooleanExpression",
-          "documentation":"<p>This represents a boolean type condition matching on the incoming mail. It performs the boolean operation configured in 'Operator' and evaluates the 'Protocol' object against the 'Value'.</p>"
+        "StringExpression":{
+          "shape":"IngressStringExpression",
+          "documentation":"<p>This represents a string based condition matching on the incoming mail. It performs the string operation configured in 'Operator' and evaluates the 'Protocol' object against the 'Value'.</p>"
         },
         "IpExpression":{
           "shape":"IngressIpv4Expression",
           "documentation":"<p>This represents an IP based condition matching on the incoming mail. It performs the operation configured in 'Operator' and evaluates the 'Protocol' object against the 'Value'.</p>"
         },
-        "StringExpression":{
-          "shape":"IngressStringExpression",
-          "documentation":"<p>This represents a string based condition matching on the incoming mail. It performs the string operation configured in 'Operator' and evaluates the 'Protocol' object against the 'Value'.</p>"
+        "Ipv6Expression":{
+          "shape":"IngressIpv6Expression",
+          "documentation":"<p>This represents an IPv6 based condition matching on the incoming mail. It performs the operation configured in 'Operator' and evaluates the 'Protocol' object against the 'Value'.</p>"
         },
         "TlsExpression":{
           "shape":"IngressTlsProtocolExpression",
           "documentation":"<p>This represents a TLS based condition matching on the incoming mail. It performs the operation configured in 'Operator' and evaluates the 'Protocol' object against the 'Value'.</p>"
+        },
+        "BooleanExpression":{
+          "shape":"IngressBooleanExpression",
+          "documentation":"<p>This represents a boolean type condition matching on the incoming mail. It performs the boolean operation configured in 'Operator' and evaluates the 'Protocol' object against the 'Value'.</p>"
         }
       },
       "documentation":"<p>The email traffic filtering conditions which are contained in a traffic policy resource.</p>",
@@ -2877,17 +4118,17 @@
     "PolicyStatement":{
       "type":"structure",
       "required":[
-        "Action",
-        "Conditions"
+        "Conditions",
+        "Action"
       ],
       "members":{
-        "Action":{
-          "shape":"AcceptAction",
-          "documentation":"<p>The action that informs a traffic policy resource to either allow or block the email if it matches a condition in the policy statement.</p>"
-        },
         "Conditions":{
           "shape":"PolicyConditions",
           "documentation":"<p>The list of conditions to apply to incoming messages for filtering email traffic.</p>"
+        },
+        "Action":{
+          "shape":"AcceptAction",
+          "documentation":"<p>The action that informs a traffic policy resource to either allow or block the email if it matches a condition in the policy statement.</p>"
         }
       },
       "documentation":"<p>The structure containing traffic policy conditions and actions.</p>"
@@ -2896,17 +4137,43 @@
       "type":"list",
       "member":{"shape":"PolicyStatement"}
     },
+    "PreSignedUrl":{
+      "type":"string",
+      "sensitive":true
+    },
+    "PrivateNetworkConfiguration":{
+      "type":"structure",
+      "required":["VpcEndpointId"],
+      "members":{
+        "VpcEndpointId":{
+          "shape":"VpcEndpointId",
+          "documentation":"<p>The identifier of the VPC endpoint to associate with this private ingress point.</p>"
+        }
+      },
+      "documentation":"<p>Specifies the network configuration for the private ingress point.</p>"
+    },
+    "PublicNetworkConfiguration":{
+      "type":"structure",
+      "required":["IpType"],
+      "members":{
+        "IpType":{
+          "shape":"IpType",
+          "documentation":"<p>The IP address type for the public ingress point. Valid values are IPV4 and DUAL_STACK.</p>"
+        }
+      },
+      "documentation":"<p>Specifies the network configuration for the public ingress point.</p>"
+    },
     "QBusinessApplicationId":{
       "type":"string",
       "max":36,
       "min":36,
-      "pattern":"^[a-z0-9-]+$"
+      "pattern":"[a-z0-9-]+"
     },
     "QBusinessIndexId":{
       "type":"string",
       "max":36,
       "min":36,
-      "pattern":"^[a-z0-9-]+$"
+      "pattern":"[a-z0-9-]+"
     },
     "Recipients":{
       "type":"list",
@@ -2914,13 +4181,30 @@
       "max":100,
       "min":1
     },
+    "RegisterMemberToAddressListRequest":{
+      "type":"structure",
+      "required":[
+        "AddressListId",
+        "Address"
+      ],
+      "members":{
+        "AddressListId":{
+          "shape":"AddressListId",
+          "documentation":"<p>The unique identifier of the address list where the address should be added.</p>"
+        },
+        "Address":{
+          "shape":"Address",
+          "documentation":"<p>The address to be added to the address list.</p>"
+        }
+      }
+    },
+    "RegisterMemberToAddressListResponse":{
+      "type":"structure",
+      "members":{}
+    },
     "Relay":{
       "type":"structure",
       "members":{
-        "LastModifiedTimestamp":{
-          "shape":"Timestamp",
-          "documentation":"<p>The timestamp of when the relay was last modified.</p>"
-        },
         "RelayId":{
           "shape":"RelayId",
           "documentation":"<p>The unique relay identifier.</p>"
@@ -2928,6 +4212,10 @@
         "RelayName":{
           "shape":"RelayName",
           "documentation":"<p>The unique relay name.</p>"
+        },
+        "LastModifiedTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The timestamp of when the relay was last modified.</p>"
         }
       },
       "documentation":"<p>The relay resource that can be used as a rule to relay receiving emails to the destination relay server.</p>"
@@ -2940,13 +4228,13 @@
           "shape":"ActionFailurePolicy",
           "documentation":"<p>A policy that states what to do in the case of failure. The action will fail if there are configuration errors. For example, the specified relay has been deleted.</p>"
         },
-        "MailFrom":{
-          "shape":"MailFrom",
-          "documentation":"<p>This action specifies whether to preserve or replace original mail from address while relaying received emails to a destination server.</p>"
-        },
         "Relay":{
           "shape":"IdOrArn",
           "documentation":"<p>The identifier of the relay resource to be used when relaying an email.</p>"
+        },
+        "MailFrom":{
+          "shape":"MailFrom",
+          "documentation":"<p>This action specifies whether to preserve or replace original mail from address while relaying received emails to a destination server.</p>"
         }
       },
       "documentation":"<p>The action relays the email via SMTP to another specific SMTP server.</p>"
@@ -2955,13 +4243,13 @@
     "RelayAuthentication":{
       "type":"structure",
       "members":{
-        "NoAuthentication":{
-          "shape":"NoAuthentication",
-          "documentation":"<p>Keep an empty structure if the relay destination server does not require SMTP credential authentication.</p>"
-        },
         "SecretArn":{
           "shape":"SecretArn",
           "documentation":"<p>The ARN of the secret created in secrets manager where the relay server's SMTP credentials are stored.</p>"
+        },
+        "NoAuthentication":{
+          "shape":"NoAuthentication",
+          "documentation":"<p>Keep an empty structure if the relay destination server does not require SMTP credential authentication.</p>"
         }
       },
       "documentation":"<p>Authentication for the relay destination server—specify the secretARN where the SMTP credentials are stored, or specify an empty NoAuthentication structure if the relay destination server does not require SMTP credential authentication.</p>",
@@ -2971,19 +4259,19 @@
       "type":"string",
       "max":100,
       "min":1,
-      "pattern":"^[a-zA-Z0-9-]+$"
+      "pattern":"[a-zA-Z0-9-]+"
     },
     "RelayName":{
       "type":"string",
       "max":100,
       "min":1,
-      "pattern":"^[a-zA-Z0-9-_]+$"
+      "pattern":"[a-zA-Z0-9-_]+"
     },
     "RelayServerName":{
       "type":"string",
       "max":100,
       "min":1,
-      "pattern":"^[a-zA-Z0-9-\\.]+$"
+      "pattern":"[a-zA-Z0-9-\\.]+"
     },
     "RelayServerPort":{
       "type":"integer",
@@ -3005,19 +4293,90 @@
       },
       "documentation":"<p>This action replaces the email envelope recipients with the given list of recipients. If the condition of this action applies only to a subset of recipients, only those recipients are replaced with the recipients specified in the action. The message contents and headers are unaffected by this action, only the envelope recipients are updated.</p>"
     },
+    "ReplyAction":{
+      "type":"structure",
+      "required":[
+        "RoleArn",
+        "Engine",
+        "FromEmailAddress"
+      ],
+      "members":{
+        "ActionFailurePolicy":{
+          "shape":"ActionFailurePolicy",
+          "documentation":"<p>A policy that states what to do in the case of failure. The action will fail if there are configuration errors. For example, the engine no longer exists.</p>"
+        },
+        "RoleArn":{
+          "shape":"IamRoleArn",
+          "documentation":"<p>The Amazon Resource Name (ARN) of the IAM role to use to invoke the engine and to send the reply.</p>"
+        },
+        "Engine":{
+          "shape":"ReplyEngine",
+          "documentation":"<p>The engine that generates the reply.</p>"
+        },
+        "FromEmailAddress":{
+          "shape":"ReplyFromEmailAddress",
+          "documentation":"<p>The email address that the reply is sent from. You can include a display name. For example, <code>Example Support &lt;support@example.com&gt;</code>. The value can have a maximum of 998 characters and cannot contain carriage returns or line feeds.</p>"
+        },
+        "RetryTimeMinutes":{
+          "shape":"ReplyRetryTimeMinutes",
+          "documentation":"<p>The maximum time in minutes that the email processing can be retried if the reply fails. The maximum value is 2160 minutes (36 hours).</p>"
+        },
+        "ConfigurationSetName":{
+          "shape":"ConfigurationSetName",
+          "documentation":"<p>The name of the Amazon SES configuration set to use when sending the reply.</p>"
+        }
+      },
+      "documentation":"<p>The action to reply to the sender of the email. When executed, this action sends the email to the engine that you specify. The engine generates the reply, or tells the action not to send a reply. The action sends the reply with Amazon SES.</p> <p>The action does not send a reply if the sender of the email is not authenticated, or if the email is an automatic message, such as a bulk or auto-submitted email.</p> <p>A rule can have one Reply action. A rule set can have up to 10 Reply actions.</p>"
+    },
+    "ReplyEngine":{
+      "type":"structure",
+      "members":{
+        "Lambda":{
+          "shape":"LambdaReplyEngine",
+          "documentation":"<p>An Amazon Web Services Lambda function that generates the reply.</p>"
+        },
+        "AgentCoreRuntime":{
+          "shape":"AgentCoreRuntimeReplyEngine",
+          "documentation":"<p>An Amazon Bedrock AgentCore Runtime that generates the reply.</p>"
+        },
+        "AgentCoreHarness":{
+          "shape":"AgentCoreHarnessReplyEngine",
+          "documentation":"<p>An Amazon Bedrock AgentCore harness that generates the reply.</p>"
+        }
+      },
+      "documentation":"<p>The engine that generates the reply. You must specify exactly one member.</p>",
+      "union":true
+    },
+    "ReplyFromEmailAddress":{
+      "type":"string",
+      "max":998,
+      "min":1,
+      "pattern":"[^\\r\\n]*",
+      "sensitive":true
+    },
+    "ReplyRetryTimeMinutes":{
+      "type":"integer",
+      "box":true,
+      "max":2160,
+      "min":0
+    },
     "ResourceNotFoundException":{
       "type":"structure",
       "members":{
         "Message":{"shape":"ErrorMessage"}
       },
       "documentation":"<p>Occurs when a requested resource is not found.</p>",
+      "error":{
+        "httpStatusCode":404,
+        "senderFault":true
+      },
       "exception":true
     },
     "ResultField":{
       "type":"string",
       "max":256,
       "min":1,
-      "pattern":"^[\\sa-zA-Z0-9_]+$"
+      "pattern":"(addon\\.)?[\\sa-zA-Z0-9_]+"
     },
     "RetentionPeriod":{
       "type":"string",
@@ -3047,61 +4406,53 @@
           "shape":"ArchivedMessageId",
           "documentation":"<p>The unique identifier of the archived message.</p>"
         },
-        "Cc":{
-          "shape":"String",
-          "documentation":"<p>The email addresses in the CC header.</p>"
+        "ReceivedTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The timestamp of when the email was received.</p>"
         },
         "Date":{
           "shape":"String",
           "documentation":"<p>The date the email was sent.</p>"
         },
-        "Envelope":{
-          "shape":"Envelope",
-          "documentation":"<p>The SMTP envelope information of the email.</p>"
+        "To":{
+          "shape":"String",
+          "documentation":"<p>The email addresses in the To header.</p>"
         },
         "From":{
           "shape":"String",
           "documentation":"<p>The email address of the sender.</p>"
         },
-        "HasAttachments":{
-          "shape":"Boolean",
-          "documentation":"<p>A flag indicating if the email has attachments.</p>"
-        },
-        "InReplyTo":{
+        "Cc":{
           "shape":"String",
-          "documentation":"<p>The email message ID this is a reply to.</p>"
-        },
-        "IngressPointId":{
-          "shape":"IngressPointId",
-          "documentation":"<p>The ID of the ingress endpoint through which the email was received.</p>"
-        },
-        "MessageId":{
-          "shape":"String",
-          "documentation":"<p>The unique message ID of the email.</p>"
-        },
-        "ReceivedHeaders":{
-          "shape":"EmailReceivedHeadersList",
-          "documentation":"<p>The received headers from the email delivery path.</p>"
-        },
-        "ReceivedTimestamp":{
-          "shape":"Timestamp",
-          "documentation":"<p>The timestamp of when the email was received.</p>"
-        },
-        "SenderHostname":{
-          "shape":"String",
-          "documentation":"<p>The name of the host from which the email was received.</p>"
-        },
-        "SenderIpAddress":{
-          "shape":"SenderIpAddress",
-          "documentation":"<p>The IP address of the host from which the email was received.</p>"
+          "documentation":"<p>The email addresses in the CC header.</p>"
         },
         "Subject":{
           "shape":"String",
           "documentation":"<p>The subject header value of the email.</p>"
         },
-        "To":{
+        "MessageId":{
           "shape":"String",
-          "documentation":"<p>The email addresses in the To header.</p>"
+          "documentation":"<p>The unique message ID of the email.</p>"
+        },
+        "HasAttachments":{
+          "shape":"Boolean",
+          "documentation":"<p>A flag indicating if the email has attachments.</p>"
+        },
+        "ReceivedHeaders":{
+          "shape":"EmailReceivedHeadersList",
+          "documentation":"<p>The received headers from the email delivery path.</p>"
+        },
+        "InReplyTo":{
+          "shape":"String",
+          "documentation":"<p>The email message ID this is a reply to.</p>"
+        },
+        "ReplyTo":{
+          "shape":"EmailReplyToList",
+          "documentation":"<p>The email addresses in the Reply-To header. The list has at most 100 entries.</p>"
+        },
+        "References":{
+          "shape":"EmailReferencesList",
+          "documentation":"<p>The message IDs in the References header. The list has at most 100 entries.</p>"
         },
         "XMailer":{
           "shape":"String",
@@ -3114,6 +4465,26 @@
         "XPriority":{
           "shape":"String",
           "documentation":"<p>The priority level of the email.</p>"
+        },
+        "IngressPointId":{
+          "shape":"IngressPointId",
+          "documentation":"<p>The ID of the ingress endpoint through which the email was received.</p>"
+        },
+        "SenderHostname":{
+          "shape":"String",
+          "documentation":"<p>The name of the host from which the email was received.</p>"
+        },
+        "SenderIpAddress":{
+          "shape":"SenderIpAddress",
+          "documentation":"<ul> <li> <p>Mail archived with Mail Manager: The IP address of the client that connects to the ingress endpoint.</p> </li> <li> <p>Mail sent through a configuration set with the archiving option enabled: The IP address of the client that makes the SendEmail API call.</p> </li> </ul>"
+        },
+        "Envelope":{
+          "shape":"Envelope",
+          "documentation":"<p>The SMTP envelope information of the email.</p>"
+        },
+        "SourceArn":{
+          "shape":"String",
+          "documentation":"<p>Specifies the archived email source, identified by either a Rule Set's ARN with an Archive action, or a Configuration Set's Archive ARN.</p>"
         }
       },
       "documentation":"<p>A result row containing metadata for an archived email message.</p>"
@@ -3126,35 +4497,55 @@
       "type":"structure",
       "required":["Actions"],
       "members":{
-        "Actions":{
-          "shape":"RuleActions",
-          "documentation":"<p>The list of actions to execute when the conditions match the incoming email, and none of the \"unless conditions\" match.</p>"
+        "Name":{
+          "shape":"RuleName",
+          "documentation":"<p>The user-friendly name of the rule.</p>"
         },
         "Conditions":{
           "shape":"RuleConditions",
           "documentation":"<p>The conditions of this rule. All conditions must match the email for the actions to be executed. An empty list of conditions means that all emails match, but are still subject to any \"unless conditions\"</p>"
         },
-        "Name":{
-          "shape":"RuleName",
-          "documentation":"<p>The user-friendly name of the rule.</p>"
-        },
         "Unless":{
           "shape":"RuleConditions",
           "documentation":"<p>The \"unless conditions\" of this rule. None of the conditions can match the email for the actions to be executed. If any of these conditions do match the email, then the actions are not executed.</p>"
+        },
+        "Actions":{
+          "shape":"RuleActions",
+          "documentation":"<p>The list of actions to execute when the conditions match the incoming email, and none of the \"unless conditions\" match.</p>"
         }
       },
-      "documentation":"<p>A rule contains conditions, \"unless conditions\" and actions. For each envelope recipient of an email, if all conditions match and none of the \"unless conditions\" match, then all of the actions are executed sequentially. If no conditions are provided, the rule always applies and the actions are implicitly executed. If only \"unless conditions\" are provided, the rule applies if the email does not match the evaluation of the \"unless conditions\".</p>"
+      "documentation":"<p>A rule contains conditions, \"unless conditions\" and actions. For each envelope recipient of an email, if all conditions match and none of the \"unless conditions\" match, then all of the actions are executed sequentially. Conditions on <code>TO</code> or <code>CC</code> check the message headers, which are the same for every recipient; use <code>RECIPIENT</code> to evaluate each recipient separately. If no conditions are provided, the rule always applies and the actions are implicitly executed. If only \"unless conditions\" are provided, the rule applies if the email does not match the evaluation of the \"unless conditions\".</p>"
     },
     "RuleAction":{
       "type":"structure",
       "members":{
-        "AddHeader":{
-          "shape":"AddHeaderAction",
-          "documentation":"<p>This action adds a header. This can be used to add arbitrary email headers.</p>"
+        "Drop":{
+          "shape":"DropAction",
+          "documentation":"<p>This action terminates the evaluation of rules in the rule set.</p>"
+        },
+        "Relay":{
+          "shape":"RelayAction",
+          "documentation":"<p>This action relays the email to another SMTP server.</p>"
         },
         "Archive":{
           "shape":"ArchiveAction",
           "documentation":"<p>This action archives the email. This can be used to deliver an email to an archive.</p>"
+        },
+        "WriteToS3":{
+          "shape":"S3Action",
+          "documentation":"<p>This action writes the MIME content of the email to an S3 bucket.</p>"
+        },
+        "Send":{
+          "shape":"SendAction",
+          "documentation":"<p>This action sends the email to the internet.</p>"
+        },
+        "AddHeader":{
+          "shape":"AddHeaderAction",
+          "documentation":"<p>This action adds a header. This can be used to add arbitrary email headers.</p>"
+        },
+        "ReplaceRecipient":{
+          "shape":"ReplaceRecipientAction",
+          "documentation":"<p>The action replaces certain or all recipients with a different set of recipients.</p>"
         },
         "DeliverToMailbox":{
           "shape":"DeliverToMailboxAction",
@@ -3164,25 +4555,21 @@
           "shape":"DeliverToQBusinessAction",
           "documentation":"<p>This action delivers an email to an Amazon Q Business application for ingestion into its knowledge base.</p>"
         },
-        "Drop":{
-          "shape":"DropAction",
-          "documentation":"<p>This action terminates the evaluation of rules in the rule set.</p>"
+        "PublishToSns":{
+          "shape":"SnsAction",
+          "documentation":"<p>This action publishes the email content to an Amazon SNS topic.</p>"
         },
-        "Relay":{
-          "shape":"RelayAction",
-          "documentation":"<p>This action relays the email to another SMTP server.</p>"
+        "Bounce":{
+          "shape":"BounceAction",
+          "documentation":"<p>This action sends a bounce response for the email.</p>"
         },
-        "ReplaceRecipient":{
-          "shape":"ReplaceRecipientAction",
-          "documentation":"<p>The action replaces certain or all recipients with a different set of recipients.</p>"
+        "InvokeLambda":{
+          "shape":"InvokeLambdaAction",
+          "documentation":"<p>This action invokes an Amazon Web Services Lambda function to process the email.</p>"
         },
-        "Send":{
-          "shape":"SendAction",
-          "documentation":"<p>This action sends the email to the internet.</p>"
-        },
-        "WriteToS3":{
-          "shape":"S3Action",
-          "documentation":"<p>This action writes the MIME content of the email to an S3 bucket.</p>"
+        "Reply":{
+          "shape":"ReplyAction",
+          "documentation":"<p>This action sends a reply to the sender of the email. An engine that you specify generates the reply. The engine is an Amazon Web Services Lambda function or an Amazon Bedrock AgentCore Runtime.</p>"
         }
       },
       "documentation":"<p>The action for a rule to take. Only one of the contained actions can be set.</p>",
@@ -3193,6 +4580,23 @@
       "member":{"shape":"RuleAction"},
       "max":10,
       "min":1
+    },
+    "RuleAddressListArnList":{
+      "type":"list",
+      "member":{"shape":"AddressListArn"},
+      "max":1,
+      "min":1
+    },
+    "RuleAddressListEmailAttribute":{
+      "type":"string",
+      "enum":[
+        "RECIPIENT",
+        "MAIL_FROM",
+        "SENDER",
+        "FROM",
+        "TO",
+        "CC"
+      ]
     },
     "RuleBooleanEmailAttribute":{
       "type":"string",
@@ -3233,10 +4637,32 @@
         "Attribute":{
           "shape":"RuleBooleanEmailAttribute",
           "documentation":"<p>The boolean type representing the allowed attribute types for an email.</p>"
+        },
+        "Analysis":{
+          "shape":"Analysis",
+          "documentation":"<p>The Add On ARN and its returned value to evaluate in a boolean condition expression.</p>"
+        },
+        "IsInAddressList":{
+          "shape":"RuleIsInAddressList",
+          "documentation":"<p>The structure representing the address lists and address list attribute that will be used in evaluation of boolean expression.</p>"
         }
       },
       "documentation":"<p>The union type representing the allowed types of operands for a boolean condition.</p>",
       "union":true
+    },
+    "RuleClientCertificateAttribute":{
+      "type":"string",
+      "documentation":"<p>The client certificate attribute to evaluate in a rule condition. These attributes are extracted from the client certificate presented during mutual TLS authentication.</p>",
+      "enum":[
+        "CN",
+        "SAN_RFC822_NAME",
+        "SAN_DNS_NAME",
+        "SAN_DIRECTORY_NAME",
+        "SAN_UNIFORM_RESOURCE_IDENTIFIER",
+        "SAN_IP_ADDRESS",
+        "SAN_REGISTERED_ID",
+        "SERIAL_NUMBER"
+      ]
     },
     "RuleCondition":{
       "type":"structure",
@@ -3245,25 +4671,25 @@
           "shape":"RuleBooleanExpression",
           "documentation":"<p>The condition applies to a boolean expression passed in this field.</p>"
         },
-        "DmarcExpression":{
-          "shape":"RuleDmarcExpression",
-          "documentation":"<p>The condition applies to a DMARC policy expression passed in this field.</p>"
-        },
-        "IpExpression":{
-          "shape":"RuleIpExpression",
-          "documentation":"<p>The condition applies to an IP address expression passed in this field.</p>"
+        "StringExpression":{
+          "shape":"RuleStringExpression",
+          "documentation":"<p>The condition applies to a string expression passed in this field.</p>"
         },
         "NumberExpression":{
           "shape":"RuleNumberExpression",
           "documentation":"<p>The condition applies to a number expression passed in this field.</p>"
         },
-        "StringExpression":{
-          "shape":"RuleStringExpression",
-          "documentation":"<p>The condition applies to a string expression passed in this field.</p>"
+        "IpExpression":{
+          "shape":"RuleIpExpression",
+          "documentation":"<p>The condition applies to an IP address expression passed in this field.</p>"
         },
         "VerdictExpression":{
           "shape":"RuleVerdictExpression",
           "documentation":"<p>The condition applies to a verdict expression passed in this field.</p>"
+        },
+        "DmarcExpression":{
+          "shape":"RuleDmarcExpression",
+          "documentation":"<p>The condition applies to a DMARC policy expression passed in this field.</p>"
         }
       },
       "documentation":"<p>The conditional expression used to evaluate an email for determining if a rule action should be taken.</p>",
@@ -3350,9 +4776,9 @@
     },
     "RuleIpStringValue":{
       "type":"string",
-      "max":18,
+      "max":43,
       "min":1,
-      "pattern":"^(([0-9]|.|/)*)$"
+      "pattern":"(([0-9]|.|:|/)*)"
     },
     "RuleIpToEvaluate":{
       "type":"structure",
@@ -3371,11 +4797,29 @@
       "max":10,
       "min":1
     },
+    "RuleIsInAddressList":{
+      "type":"structure",
+      "required":[
+        "Attribute",
+        "AddressLists"
+      ],
+      "members":{
+        "Attribute":{
+          "shape":"RuleAddressListEmailAttribute",
+          "documentation":"<p>The email attribute that needs to be evaluated against the address list. <code>RECIPIENT</code> checks each envelope recipient separately. <code>TO</code> and <code>CC</code> check the message headers, which are the same for every recipient, so the condition is true for all recipients if any header address is on the address list.</p>"
+        },
+        "AddressLists":{
+          "shape":"RuleAddressListArnList",
+          "documentation":"<p>The address lists that will be used for evaluation.</p>"
+        }
+      },
+      "documentation":"<p>The structure type for a boolean condition that provides the address lists and address list attribute to evaluate.</p>"
+    },
     "RuleName":{
       "type":"string",
       "max":32,
       "min":1,
-      "pattern":"^[a-zA-Z0-9_.-]+$"
+      "pattern":"[a-zA-Z0-9_.-]+"
     },
     "RuleNumberEmailAttribute":{
       "type":"string",
@@ -3429,10 +4873,6 @@
     "RuleSet":{
       "type":"structure",
       "members":{
-        "LastModificationDate":{
-          "shape":"Timestamp",
-          "documentation":"<p>The last modification date of the rule set.</p>"
-        },
         "RuleSetId":{
           "shape":"RuleSetId",
           "documentation":"<p>The identifier of the rule set.</p>"
@@ -3440,11 +4880,29 @@
         "RuleSetName":{
           "shape":"RuleSetName",
           "documentation":"<p>A user-friendly name for the rule set.</p>"
+        },
+        "LastModificationDate":{
+          "shape":"Timestamp",
+          "documentation":"<p>The last modification date of the rule set.</p>"
         }
       },
       "documentation":"<p>A rule set contains a list of rules that are evaluated in order. Each rule is evaluated sequentially for each email.</p>"
     },
     "RuleSetArn":{"type":"string"},
+    "RuleSetFilter":{
+      "type":"map",
+      "key":{"shape":"RuleSetFilterKey"},
+      "value":{"shape":"RuleSetFilterValue"}
+    },
+    "RuleSetFilterKey":{
+      "type":"string",
+      "enum":["CONTAINS_ACTION_TYPE"]
+    },
+    "RuleSetFilterValue":{
+      "type":"string",
+      "max":128,
+      "min":1
+    },
     "RuleSetId":{
       "type":"string",
       "max":100,
@@ -3454,7 +4912,7 @@
       "type":"string",
       "max":100,
       "min":1,
-      "pattern":"^[a-zA-Z0-9_.-]+$"
+      "pattern":"[a-zA-Z0-9_.-]+"
     },
     "RuleSets":{
       "type":"list",
@@ -3522,6 +4980,14 @@
         "MimeHeaderAttribute":{
           "shape":"MimeHeaderAttribute",
           "documentation":"<p>The email MIME X-Header attribute to evaluate in a string condition expression.</p>"
+        },
+        "Analysis":{
+          "shape":"Analysis",
+          "documentation":"<p>The Add On ARN and its returned value to evaluate in a string condition expression.</p>"
+        },
+        "ClientCertificateAttribute":{
+          "shape":"RuleClientCertificateAttribute",
+          "documentation":"<p>The client certificate attribute to evaluate in a string condition expression.</p>"
         }
       },
       "documentation":"<p>The string to evaluate in a string condition expression.</p>",
@@ -3530,7 +4996,8 @@
     "RuleStringValue":{
       "type":"string",
       "max":4096,
-      "min":1
+      "min":1,
+      "sensitive":true
     },
     "RuleVerdict":{
       "type":"string",
@@ -3581,13 +5048,13 @@
     "RuleVerdictToEvaluate":{
       "type":"structure",
       "members":{
-        "Analysis":{
-          "shape":"Analysis",
-          "documentation":"<p>The Add On ARN and its returned value to evaluate in a verdict condition expression.</p>"
-        },
         "Attribute":{
           "shape":"RuleVerdictAttribute",
           "documentation":"<p>The email verdict attribute to evaluate in a string verdict expression.</p>"
+        },
+        "Analysis":{
+          "shape":"Analysis",
+          "documentation":"<p>The Add On ARN and its returned value to evaluate in a verdict condition expression.</p>"
         }
       },
       "documentation":"<p>The verdict to evaluate in a verdict condition expression.</p>",
@@ -3637,9 +5104,9 @@
     },
     "S3Bucket":{
       "type":"string",
-      "max":62,
+      "max":63,
       "min":1,
-      "pattern":"^[a-zA-Z0-9.-]+$"
+      "pattern":"[a-zA-Z0-9.-]+"
     },
     "S3ExportDestinationConfiguration":{
       "type":"structure",
@@ -3653,15 +5120,37 @@
     },
     "S3Location":{
       "type":"string",
-      "pattern":"^s3://[a-zA-Z0-9.-]{3,63}(/[a-zA-Z0-9!_.*'()/-]*)*$"
+      "pattern":"s3://[a-zA-Z0-9.-]{3,63}(/[a-zA-Z0-9!_.*'()/-]*)*"
     },
     "S3Prefix":{
       "type":"string",
       "max":62,
       "min":1,
-      "pattern":"^[a-zA-Z0-9!_.*'()/-]+$"
+      "pattern":"[a-zA-Z0-9!_.*'()/-]+"
     },
     "S3PresignedURL":{"type":"string"},
+    "SavedAddress":{
+      "type":"structure",
+      "required":[
+        "Address",
+        "CreatedTimestamp"
+      ],
+      "members":{
+        "Address":{
+          "shape":"Address",
+          "documentation":"<p>The email or domain that constitutes the address.</p>"
+        },
+        "CreatedTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The timestamp of when the address was added to the address list.</p>"
+        }
+      },
+      "documentation":"<p>An address that is a member of an address list.</p>"
+    },
+    "SavedAddresses":{
+      "type":"list",
+      "member":{"shape":"SavedAddress"}
+    },
     "SearchId":{
       "type":"string",
       "max":64,
@@ -3686,21 +5175,21 @@
     "SearchStatus":{
       "type":"structure",
       "members":{
+        "SubmissionTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The timestamp of when the search was submitted.</p>"
+        },
         "CompletionTimestamp":{
           "shape":"Timestamp",
           "documentation":"<p>The timestamp of when the search completed (if finished).</p>"
-        },
-        "ErrorMessage":{
-          "shape":"ErrorMessage",
-          "documentation":"<p>An error message if the search failed.</p>"
         },
         "State":{
           "shape":"SearchState",
           "documentation":"<p>The current state of the search job.</p>"
         },
-        "SubmissionTimestamp":{
-          "shape":"Timestamp",
-          "documentation":"<p>The timestamp of when the search was submitted.</p>"
+        "ErrorMessage":{
+          "shape":"ErrorMessage",
+          "documentation":"<p>An error message if the search failed.</p>"
         }
       },
       "documentation":"<p>The current status of an archive search job.</p>"
@@ -3725,7 +5214,7 @@
     },
     "SecretArn":{
       "type":"string",
-      "pattern":"^arn:(aws|aws-cn|aws-us-gov):secretsmanager:[a-z0-9-]+:\\d{12}:secret:[a-zA-Z0-9/_+=,.@-]+$"
+      "pattern":"arn:(aws|aws-cn|aws-us-gov|aws-eusc):secretsmanager:[a-z0-9-]+:\\d{12}:secret:[a-zA-Z0-9/_+=,.@-]+"
     },
     "SendAction":{
       "type":"structure",
@@ -3752,31 +5241,101 @@
         "Message":{"shape":"ErrorMessage"}
       },
       "documentation":"<p>Occurs when an operation exceeds a predefined service quota or limit.</p>",
+      "error":{
+        "httpStatusCode":402,
+        "senderFault":true
+      },
       "exception":true
     },
     "SmtpPassword":{
       "type":"string",
       "max":64,
       "min":8,
-      "pattern":"^[A-Za-z0-9!@#$%^&*()_+\\-=\\[\\]{}|.,?]+$",
+      "pattern":"[A-Za-z0-9!@#$%^&*()_+\\-=\\[\\]{}|.,?]+",
       "sensitive":true
+    },
+    "SmtpReplyCode":{
+      "type":"string",
+      "max":3,
+      "min":3,
+      "pattern":"[45][0-9][0-9]"
+    },
+    "SnsAction":{
+      "type":"structure",
+      "required":[
+        "TopicArn",
+        "RoleArn"
+      ],
+      "members":{
+        "ActionFailurePolicy":{
+          "shape":"ActionFailurePolicy",
+          "documentation":"<p>A policy that states what to do in the case of failure. The action will fail if there are configuration errors. For example, specified SNS topic has been deleted or the role lacks necessary permissions to call the <code>sns:Publish</code> API.</p>"
+        },
+        "TopicArn":{
+          "shape":"SnsTopicArn",
+          "documentation":"<p>The Amazon Resource Name (ARN) of the Amazon SNS Topic to which notification for the email received will be published.</p>"
+        },
+        "RoleArn":{
+          "shape":"IamRoleArn",
+          "documentation":"<p>The Amazon Resource Name (ARN) of the IAM Role to use while writing to Amazon SNS. This role must have access to the <code>sns:Publish</code> API for the given topic.</p>"
+        },
+        "Encoding":{
+          "shape":"SnsNotificationEncoding",
+          "documentation":"<p>The encoding to use for the email within the Amazon SNS notification. The default value is <code>UTF-8</code>. Use <code>BASE64</code> if you need to preserve all special characters, especially when the original message uses a different encoding format.</p>"
+        },
+        "PayloadType":{
+          "shape":"SnsNotificationPayloadType",
+          "documentation":"<p>The expected payload type within the Amazon SNS notification. <code>CONTENT</code> attempts to publish the full email content with 20KB of headers content. <code>HEADERS</code> extracts up to 100KB of header content to include in the notification, email content will not be included to the notification. The default value is <code>CONTENT</code>.</p>"
+        }
+      },
+      "documentation":"<p>The action to publish the email content to an Amazon SNS topic. When executed, this action will send the email as a notification to the specified SNS topic.</p>"
+    },
+    "SnsNotificationEncoding":{
+      "type":"string",
+      "enum":[
+        "UTF-8",
+        "BASE64"
+      ]
+    },
+    "SnsNotificationPayloadType":{
+      "type":"string",
+      "enum":[
+        "HEADERS",
+        "CONTENT"
+      ]
+    },
+    "SnsTopicArn":{
+      "type":"string",
+      "max":2048,
+      "min":20,
+      "pattern":"arn:(aws|aws-cn|aws-us-gov|aws-eusc):sns:[a-z0-9-]+:\\d{12}:[\\w\\-]{1,256}"
+    },
+    "StartAddressListImportJobRequest":{
+      "type":"structure",
+      "required":["JobId"],
+      "members":{
+        "JobId":{
+          "shape":"JobId",
+          "documentation":"<p>The identifier of the import job that needs to be started.</p>"
+        }
+      }
+    },
+    "StartAddressListImportJobResponse":{
+      "type":"structure",
+      "members":{}
     },
     "StartArchiveExportRequest":{
       "type":"structure",
       "required":[
         "ArchiveId",
-        "ExportDestinationConfiguration",
         "FromTimestamp",
-        "ToTimestamp"
+        "ToTimestamp",
+        "ExportDestinationConfiguration"
       ],
       "members":{
         "ArchiveId":{
           "shape":"ArchiveId",
           "documentation":"<p>The identifier of the archive to export emails from.</p>"
-        },
-        "ExportDestinationConfiguration":{
-          "shape":"ExportDestinationConfiguration",
-          "documentation":"<p>Details on where to deliver the exported email data.</p>"
         },
         "Filters":{
           "shape":"ArchiveFilters",
@@ -3786,17 +5345,21 @@
           "shape":"Timestamp",
           "documentation":"<p>The start of the timestamp range to include emails from.</p>"
         },
-        "IncludeMetadata":{
-          "shape":"Boolean",
-          "documentation":"<p>Whether to include message metadata as JSON files in the export.</p>"
+        "ToTimestamp":{
+          "shape":"Timestamp",
+          "documentation":"<p>The end of the timestamp range to include emails from.</p>"
         },
         "MaxResults":{
           "shape":"ExportMaxResults",
           "documentation":"<p>The maximum number of email items to include in the export.</p>"
         },
-        "ToTimestamp":{
-          "shape":"Timestamp",
-          "documentation":"<p>The end of the timestamp range to include emails from.</p>"
+        "ExportDestinationConfiguration":{
+          "shape":"ExportDestinationConfiguration",
+          "documentation":"<p>Details on where to deliver the exported email data.</p>"
+        },
+        "IncludeMetadata":{
+          "shape":"Boolean",
+          "documentation":"<p>Whether to include message metadata as JSON files in the export.</p>"
         }
       },
       "documentation":"<p>The request to initiate an export of emails from an archive.</p>"
@@ -3816,8 +5379,8 @@
       "required":[
         "ArchiveId",
         "FromTimestamp",
-        "MaxResults",
-        "ToTimestamp"
+        "ToTimestamp",
+        "MaxResults"
       ],
       "members":{
         "ArchiveId":{
@@ -3832,13 +5395,13 @@
           "shape":"Timestamp",
           "documentation":"<p>The start timestamp of the range to search emails from.</p>"
         },
-        "MaxResults":{
-          "shape":"SearchMaxResults",
-          "documentation":"<p>The maximum number of search results to return.</p>"
-        },
         "ToTimestamp":{
           "shape":"Timestamp",
           "documentation":"<p>The end timestamp of the range to search emails from.</p>"
+        },
+        "MaxResults":{
+          "shape":"SearchMaxResults",
+          "documentation":"<p>The maximum number of search results to return.</p>"
         }
       },
       "documentation":"<p>The request to initiate a search across emails in an archive.</p>"
@@ -3853,6 +5416,26 @@
       },
       "documentation":"<p>The response from initiating an archive search.</p>"
     },
+    "StatusCode":{
+      "type":"string",
+      "max":9,
+      "min":5,
+      "pattern":"[45]\\.[0-9]{1,3}\\.[0-9]{1,3}"
+    },
+    "StopAddressListImportJobRequest":{
+      "type":"structure",
+      "required":["JobId"],
+      "members":{
+        "JobId":{
+          "shape":"JobId",
+          "documentation":"<p>The identifier of the import job that needs to be stopped.</p>"
+        }
+      }
+    },
+    "StopAddressListImportJobResponse":{
+      "type":"structure",
+      "members":{}
+    },
     "StopArchiveExportRequest":{
       "type":"structure",
       "required":["ExportId"],
@@ -3866,8 +5449,7 @@
     },
     "StopArchiveExportResponse":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The response indicating if the request to stop the export job succeeded.</p> <p>On success, returns an HTTP 200 status code. On failure, returns an error message.</p>"
     },
     "StopArchiveSearchRequest":{
@@ -3883,8 +5465,7 @@
     },
     "StopArchiveSearchResponse":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The response indicating if the request to stop the search job succeeded.</p> <p>On success, returns an HTTP 200 status code. On failure, returns an error message.</p>"
     },
     "String":{"type":"string"},
@@ -3924,9 +5505,7 @@
     "TagKey":{
       "type":"string",
       "max":128,
-      "min":1,
-      "pattern":"^[a-zA-Z0-9/_\\+=\\.:@\\-]+$",
-      "sensitive":true
+      "min":1
     },
     "TagKeyList":{
       "type":"list",
@@ -3959,21 +5538,18 @@
     },
     "TagResourceResponse":{
       "type":"structure",
-      "members":{
-      }
+      "members":{}
     },
     "TagValue":{
       "type":"string",
       "max":256,
-      "min":0,
-      "pattern":"^[a-zA-Z0-9/_\\+=\\.:@\\-]*$",
-      "sensitive":true
+      "min":0
     },
     "TaggableResourceArn":{
       "type":"string",
       "max":1011,
       "min":20,
-      "pattern":"^arn:aws(|-cn|-us-gov):ses:[a-z0-9-]{1,20}:[0-9]{12}:(mailmanager-|addon-).+$"
+      "pattern":"arn:aws(|-cn|-us-gov|-eusc):ses:[a-z0-9-]{1,20}:[0-9]{12}:(mailmanager-|addon-).+"
     },
     "ThrottlingException":{
       "type":"structure",
@@ -3981,28 +5557,50 @@
         "Message":{"shape":"ErrorMessage"}
       },
       "documentation":"<p>Occurs when a service's request rate limit is exceeded, resulting in throttling of further requests.</p>",
+      "error":{
+        "httpStatusCode":429,
+        "senderFault":true
+      },
       "exception":true
     },
     "Timestamp":{"type":"timestamp"},
+    "TlsAuthConfiguration":{
+      "type":"structure",
+      "members":{
+        "TrustStore":{
+          "shape":"TrustStore",
+          "documentation":"<p>The trust store configuration for mutual TLS authentication.</p>"
+        }
+      },
+      "documentation":"<p>The mutual TLS authentication configuration for an ingress endpoint.</p>"
+    },
+    "TlsPolicy":{
+      "type":"string",
+      "enum":[
+        "REQUIRED",
+        "OPTIONAL",
+        "FIPS"
+      ]
+    },
     "TrafficPolicy":{
       "type":"structure",
       "required":[
-        "DefaultAction",
+        "TrafficPolicyName",
         "TrafficPolicyId",
-        "TrafficPolicyName"
+        "DefaultAction"
       ],
       "members":{
-        "DefaultAction":{
-          "shape":"AcceptAction",
-          "documentation":"<p>Default action instructs the traﬃc policy to either Allow or Deny (block) messages that fall outside of (or not addressed by) the conditions of your policy statements</p>"
+        "TrafficPolicyName":{
+          "shape":"TrafficPolicyName",
+          "documentation":"<p>A user-friendly name of the traffic policy resource.</p>"
         },
         "TrafficPolicyId":{
           "shape":"TrafficPolicyId",
           "documentation":"<p>The identifier of the traffic policy resource.</p>"
         },
-        "TrafficPolicyName":{
-          "shape":"TrafficPolicyName",
-          "documentation":"<p>A user-friendly name of the traffic policy resource.</p>"
+        "DefaultAction":{
+          "shape":"AcceptAction",
+          "documentation":"<p>Default action instructs the traﬃc policy to either Allow or Deny (block) messages that fall outside of (or not addressed by) the conditions of your policy statements</p>"
         }
       },
       "documentation":"<p>The structure of a traffic policy resource which is a container for policy statements.</p>"
@@ -4021,7 +5619,34 @@
       "type":"string",
       "max":63,
       "min":3,
-      "pattern":"^[A-Za-z0-9_\\-]+$"
+      "pattern":"[A-Za-z0-9_\\-]+"
+    },
+    "TrustStore":{
+      "type":"structure",
+      "required":["CAContent"],
+      "members":{
+        "CAContent":{
+          "shape":"CAContent",
+          "documentation":"<p>The PEM-encoded certificate authority (CA) certificates bundle for the trust store.</p>"
+        },
+        "CrlContent":{
+          "shape":"CrlContent",
+          "documentation":"<p>The PEM-encoded certificate revocation lists (CRLs) for the trust store. There can be one CRL per certificate authority (CA) in the trust store.</p>"
+        },
+        "KmsKeyArn":{
+          "shape":"KmsKeyArn",
+          "documentation":"<p>The Amazon Resource Name (ARN) of the KMS key used to encrypt the trust store contents.</p>"
+        }
+      },
+      "documentation":"<p>The trust store used for mutual TLS authentication. It contains the certificate authority (CA) certificates and optional certificate revocation list (CRL).</p>"
+    },
+    "TrustStoreResponseOption":{
+      "type":"string",
+      "documentation":"<p>Specifies whether to include trust store contents in the GetIngressPoint response.</p>",
+      "enum":[
+        "EXCLUDE",
+        "INCLUDE"
+      ]
     },
     "UntagResourceRequest":{
       "type":"structure",
@@ -4042,8 +5667,7 @@
     },
     "UntagResourceResponse":{
       "type":"structure",
-      "members":{
-      }
+      "members":{}
     },
     "UpdateArchiveRequest":{
       "type":"structure",
@@ -4066,18 +5690,13 @@
     },
     "UpdateArchiveResponse":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "documentation":"<p>The response indicating if the archive update succeeded or failed.</p> <p>On success, returns an HTTP 200 status code. On failure, returns an error message.</p>"
     },
     "UpdateIngressPointRequest":{
       "type":"structure",
       "required":["IngressPointId"],
       "members":{
-        "IngressPointConfiguration":{
-          "shape":"IngressPointConfiguration",
-          "documentation":"<p>If you choose an Authenticated ingress endpoint, you must configure either an SMTP password or a secret ARN.</p>"
-        },
         "IngressPointId":{
           "shape":"IngressPointId",
           "documentation":"<p>The identifier for the ingress endpoint you want to update.</p>"
@@ -4086,33 +5705,36 @@
           "shape":"IngressPointName",
           "documentation":"<p>A user friendly name for the ingress endpoint resource.</p>"
         },
-        "RuleSetId":{
-          "shape":"RuleSetId",
-          "documentation":"<p>The identifier of an existing rule set that you attach to an ingress endpoint resource.</p>"
-        },
         "StatusToUpdate":{
           "shape":"IngressPointStatusToUpdate",
           "documentation":"<p>The update status of an ingress endpoint.</p>"
         },
+        "RuleSetId":{
+          "shape":"RuleSetId",
+          "documentation":"<p>The identifier of an existing rule set that you attach to an ingress endpoint resource.</p>"
+        },
         "TrafficPolicyId":{
           "shape":"TrafficPolicyId",
           "documentation":"<p>The identifier of an existing traffic policy that you attach to an ingress endpoint resource.</p>"
+        },
+        "IngressPointConfiguration":{
+          "shape":"IngressPointConfiguration",
+          "documentation":"<p>If you choose an Authenticated ingress endpoint, you must configure either an SMTP password or a secret ARN.</p>"
+        },
+        "TlsPolicy":{
+          "shape":"TlsPolicy",
+          "documentation":"<p>The Transport Layer Security (TLS) policy for the ingress point. Valid values are REQUIRED, OPTIONAL. Only ingress endpoints using REQUIRED or OPTIONAL as TlsPolicy can be updated.</p>"
         }
       }
     },
     "UpdateIngressPointResponse":{
       "type":"structure",
-      "members":{
-      }
+      "members":{}
     },
     "UpdateRelayRequest":{
       "type":"structure",
       "required":["RelayId"],
       "members":{
-        "Authentication":{
-          "shape":"RelayAuthentication",
-          "documentation":"<p>Authentication for the relay destination server—specify the secretARN where the SMTP credentials are stored.</p>"
-        },
         "RelayId":{
           "shape":"RelayId",
           "documentation":"<p>The unique relay identifier.</p>"
@@ -4128,13 +5750,16 @@
         "ServerPort":{
           "shape":"RelayServerPort",
           "documentation":"<p>The destination relay server port.</p>"
+        },
+        "Authentication":{
+          "shape":"RelayAuthentication",
+          "documentation":"<p>Authentication for the relay destination server—specify the secretARN where the SMTP credentials are stored.</p>"
         }
       }
     },
     "UpdateRelayResponse":{
       "type":"structure",
-      "members":{
-      }
+      "members":{}
     },
     "UpdateRuleSetRequest":{
       "type":"structure",
@@ -4156,25 +5781,12 @@
     },
     "UpdateRuleSetResponse":{
       "type":"structure",
-      "members":{
-      }
+      "members":{}
     },
     "UpdateTrafficPolicyRequest":{
       "type":"structure",
       "required":["TrafficPolicyId"],
       "members":{
-        "DefaultAction":{
-          "shape":"AcceptAction",
-          "documentation":"<p>Default action instructs the traﬃc policy to either Allow or Deny (block) messages that fall outside of (or not addressed by) the conditions of your policy statements</p>"
-        },
-        "MaxMessageSizeBytes":{
-          "shape":"MaxMessageSizeBytes",
-          "documentation":"<p>The maximum message size in bytes of email which is allowed in by this traffic policy—anything larger will be blocked.</p>"
-        },
-        "PolicyStatements":{
-          "shape":"PolicyStatementList",
-          "documentation":"<p>The list of conditions to be updated for filtering email traffic.</p>"
-        },
         "TrafficPolicyId":{
           "shape":"TrafficPolicyId",
           "documentation":"<p>The identifier of the traffic policy that you want to update.</p>"
@@ -4182,21 +5794,53 @@
         "TrafficPolicyName":{
           "shape":"TrafficPolicyName",
           "documentation":"<p>A user-friendly name for the traffic policy resource.</p>"
+        },
+        "PolicyStatements":{
+          "shape":"PolicyStatementList",
+          "documentation":"<p>The list of conditions to be updated for filtering email traffic.</p>"
+        },
+        "DefaultAction":{
+          "shape":"AcceptAction",
+          "documentation":"<p>Default action instructs the traﬃc policy to either Allow or Deny (block) messages that fall outside of (or not addressed by) the conditions of your policy statements</p>"
+        },
+        "MaxMessageSizeBytes":{
+          "shape":"MaxMessageSizeBytes",
+          "documentation":"<p>The maximum message size in bytes of email which is allowed in by this traffic policy—anything larger will be blocked.</p>"
         }
       }
     },
     "UpdateTrafficPolicyResponse":{
       "type":"structure",
-      "members":{
-      }
+      "members":{}
     },
     "ValidationException":{
       "type":"structure",
       "members":{
-        "Message":{"shape":"ErrorMessage"}
+        "Message":{"shape":"ErrorMessage"},
+        "Reason":{
+          "shape":"ValidationExceptionReason",
+          "documentation":"<p>The reason that the validation failed. This field is present only when the failure has a specific reason. Valid values:</p> <ul> <li> <p> <code>SECRET_NOT_FOUND</code> – The secret with the specified Amazon Resource Name (ARN) does not exist, or it is in a different Region.</p> </li> <li> <p> <code>CANNOT_ACCESS_SECRET</code> – The resource policy of the secret does not allow access to the secret.</p> </li> <li> <p> <code>CANNOT_DECRYPT_SECRET</code> – The KMS key of the secret cannot decrypt the secret.</p> </li> <li> <p> <code>SECRET_HAS_INCORRECT_FORMAT</code> – The content of the secret is in a format that Amazon SES does not understand.</p> </li> </ul>"
+        }
       },
       "documentation":"<p>The request validation has failed. For details, see the accompanying error message.</p>",
+      "error":{
+        "httpStatusCode":400,
+        "senderFault":true
+      },
       "exception":true
+    },
+    "ValidationExceptionReason":{
+      "type":"string",
+      "enum":[
+        "SECRET_NOT_FOUND",
+        "CANNOT_ACCESS_SECRET",
+        "CANNOT_DECRYPT_SECRET",
+        "SECRET_HAS_INCORRECT_FORMAT"
+      ]
+    },
+    "VpcEndpointId":{
+      "type":"string",
+      "pattern":"vpce-[a-zA-Z0-9]{17}"
     }
   },
   "documentation":"<p><fullname>Amazon SES Mail Manager API</fullname> <p>The Amazon SES Mail Manager API contains operations and data types that comprise the Mail Manager feature of <a href=\"http://aws.amazon.com/ses\">Amazon Simple Email Service (SES)</a>.</p> <p>Mail Manager is a set of Amazon SES email gateway features designed to help you strengthen your organization's email infrastructure, simplify email workflow management, and streamline email compliance control. To learn more, see the <a href=\"https://docs.aws.amazon.com/ses/latest/dg/eb.html\">Mail Manager chapter</a> in the <i>Amazon SES Developer Guide</i>.</p></p>"

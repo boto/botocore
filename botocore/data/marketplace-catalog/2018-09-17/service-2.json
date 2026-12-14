@@ -5,12 +5,14 @@
     "endpointPrefix":"catalog.marketplace",
     "jsonVersion":"1.1",
     "protocol":"rest-json",
+    "protocols":["rest-json"],
     "serviceAbbreviation":"AWS Marketplace Catalog",
     "serviceFullName":"AWS Marketplace Catalog Service",
     "serviceId":"Marketplace Catalog",
     "signatureVersion":"v4",
     "signingName":"aws-marketplace",
-    "uid":"marketplace-catalog-2018-09-17"
+    "uid":"marketplace-catalog-2018-09-17",
+    "auth":["aws.auth#sigv4"]
   },
   "operations":{
     "BatchDescribeEntities":{
@@ -64,6 +66,23 @@
       ],
       "documentation":"<p>Deletes a resource-based policy on an entity that is identified by its resource ARN.</p>"
     },
+    "DescribeAssessment":{
+      "name":"DescribeAssessment",
+      "http":{
+        "method":"POST",
+        "requestUri":"/DescribeAssessment"
+      },
+      "input":{"shape":"DescribeAssessmentRequest"},
+      "output":{"shape":"DescribeAssessmentResponse"},
+      "errors":[
+        {"shape":"InternalServiceException"},
+        {"shape":"AccessDeniedException"},
+        {"shape":"ValidationException"},
+        {"shape":"ResourceNotFoundException"},
+        {"shape":"ThrottlingException"}
+      ],
+      "documentation":"<p>Returns the metadata and detailed results of a single assessment, including the framework that was evaluated, the overall assessment result, and a paginated list of individual control evaluation results.</p> <p>To list available assessments before describing one, use the <code>ListAssessments</code> action.</p>"
+    },
     "DescribeChangeSet":{
       "name":"DescribeChangeSet",
       "http":{
@@ -115,6 +134,22 @@
         {"shape":"ThrottlingException"}
       ],
       "documentation":"<p>Gets a resource-based policy of an entity that is identified by its resource ARN.</p>"
+    },
+    "ListAssessments":{
+      "name":"ListAssessments",
+      "http":{
+        "method":"POST",
+        "requestUri":"/ListAssessments"
+      },
+      "input":{"shape":"ListAssessmentsRequest"},
+      "output":{"shape":"ListAssessmentsResponse"},
+      "errors":[
+        {"shape":"InternalServiceException"},
+        {"shape":"AccessDeniedException"},
+        {"shape":"ValidationException"},
+        {"shape":"ThrottlingException"}
+      ],
+      "documentation":"<p>Returns a paginated list of assessments associated with an entity or change set in AWS Marketplace. An <i>assessment</i> is the result of evaluating a product or change set against a framework, such as AMI Security or Container Security.</p> <p>Use the <code>AssessmentTargetFilter</code> to scope results to a specific entity or change set, and use <code>FrameworkFilters</code> to scope results to a single framework. To retrieve detailed control-level results for an individual assessment, use the <code>DescribeAssessment</code> action.</p> <p>Results are sorted by assessment creation time in descending order.</p>"
     },
     "ListChangeSets":{
       "name":"ListChangeSets",
@@ -183,6 +218,25 @@
       ],
       "documentation":"<p>Attaches a resource-based policy to an entity. Examples of an entity include: <code>AmiProduct</code> and <code>ContainerProduct</code>.</p>"
     },
+    "StartAssessment":{
+      "name":"StartAssessment",
+      "http":{
+        "method":"POST",
+        "requestUri":"/StartAssessment"
+      },
+      "input":{"shape":"StartAssessmentRequest"},
+      "output":{"shape":"StartAssessmentResponse"},
+      "errors":[
+        {"shape":"InternalServiceException"},
+        {"shape":"AccessDeniedException"},
+        {"shape":"ValidationException"},
+        {"shape":"ResourceNotFoundException"},
+        {"shape":"ResourceInUseException"},
+        {"shape":"ThrottlingException"},
+        {"shape":"ServiceQuotaExceededException"}
+      ],
+      "documentation":"<p>Starts an assessment of a product entity against a framework. An <i>assessment</i> is the result of evaluating an entity against the controls of a framework. You choose the controls to run and provide the input that each control needs.</p> <p>The assessment runs asynchronously. This action returns the ID of the assessment immediately. To get its status and the results of each control, use the <code>DescribeAssessment</code> action. To find assessments that you started earlier, use the <code>ListAssessments</code> action.</p>"
+    },
     "StartChangeSet":{
       "name":"StartChangeSet",
       "http":{
@@ -200,7 +254,7 @@
         {"shape":"ThrottlingException"},
         {"shape":"ServiceQuotaExceededException"}
       ],
-      "documentation":"<p>Allows you to request changes for your entities. Within a single <code>ChangeSet</code>, you can't start the same change type against the same entity multiple times. Additionally, when a <code>ChangeSet</code> is running, all the entities targeted by the different changes are locked until the change set has completed (either succeeded, cancelled, or failed). If you try to start a change set containing a change against an entity that is already locked, you will receive a <code>ResourceInUseException</code> error.</p> <p>For example, you can't start the <code>ChangeSet</code> described in the <a href=\"https://docs.aws.amazon.com/marketplace-catalog/latest/api-reference/API_StartChangeSet.html#API_StartChangeSet_Examples\">example</a> later in this topic because it contains two changes to run the same change type (<code>AddRevisions</code>) against the same entity (<code>entity-id@1</code>).</p> <p>For more information about working with change sets, see <a href=\"https://docs.aws.amazon.com/marketplace-catalog/latest/api-reference/welcome.html#working-with-change-sets\"> Working with change sets</a>. For information about change types for single-AMI products, see <a href=\"https://docs.aws.amazon.com/marketplace-catalog/latest/api-reference/ami-products.html#working-with-single-AMI-products\">Working with single-AMI products</a>. Also, for more information about change types available for container-based products, see <a href=\"https://docs.aws.amazon.com/marketplace-catalog/latest/api-reference/container-products.html#working-with-container-products\">Working with container products</a>.</p>"
+      "documentation":"<p>Allows you to request changes for your entities. Within a single <code>ChangeSet</code>, you can't start the same change type against the same entity multiple times. Additionally, when a <code>ChangeSet</code> is running, all the entities targeted by the different changes are locked until the change set has completed (either succeeded, cancelled, or failed). If you try to start a change set containing a change against an entity that is already locked, you will receive a <code>ResourceInUseException</code> error.</p> <p>For example, you can't start the <code>ChangeSet</code> described in the <a href=\"https://docs.aws.amazon.com/marketplace-catalog/latest/api-reference/API_StartChangeSet.html#API_StartChangeSet_Examples\">example</a> later in this topic because it contains two changes to run the same change type (<code>AddRevisions</code>) against the same entity (<code>entity-id@1</code>).</p> <p>For more information about working with change sets, see <a href=\"https://docs.aws.amazon.com/marketplace-catalog/latest/api-reference/welcome.html#working-with-change-sets\"> Working with change sets</a>. For information about change types for single-AMI products, see <a href=\"https://docs.aws.amazon.com/marketplace-catalog/latest/api-reference/ami-products.html#working-with-single-AMI-products\">Working with single-AMI products</a>. Also, for more information about change types available for container-based products, see <a href=\"https://docs.aws.amazon.com/marketplace-catalog/latest/api-reference/container-products.html#working-with-container-products\">Working with container products</a>.</p> <p>To download \"DetailsDocument\" shapes, see <a href=\"https://github.com/awslabs/aws-marketplace-catalog-api-shapes-for-python\">Python</a> and <a href=\"https://github.com/awslabs/aws-marketplace-catalog-api-shapes-for-java/tree/main\">Java</a> shapes on GitHub.</p>"
     },
     "TagResource":{
       "name":"TagResource",
@@ -238,6 +292,26 @@
     }
   },
   "shapes":{
+    "AMISecurityFilters":{
+      "type":"structure",
+      "members":{
+        "DeliveryOptionId":{
+          "shape":"ResourceId",
+          "documentation":"<p>The unique ID of the delivery option whose AMI Security assessments you want to list.</p>"
+        }
+      },
+      "documentation":"<p>Filters that apply to assessments performed against the AMI Security framework.</p>"
+    },
+    "AMISecuritySummary":{
+      "type":"structure",
+      "members":{
+        "DeliveryOptionId":{
+          "shape":"ResourceId",
+          "documentation":"<p>The unique ID of the delivery option that was evaluated.</p>"
+        }
+      },
+      "documentation":"<p>The details of the resource assessed under the AMI Security framework.</p>"
+    },
     "ARN":{
       "type":"string",
       "max":2048,
@@ -253,6 +327,59 @@
       "error":{"httpStatusCode":403},
       "exception":true,
       "synthetic":true
+    },
+    "AdditionalResource":{
+      "type":"structure",
+      "required":[
+        "Type",
+        "Text",
+        "Url"
+      ],
+      "members":{
+        "Type":{
+          "shape":"ResourceType",
+          "documentation":"<p>The type of the resource. Currently, the only value that the service returns is <code>Link</code>.</p>"
+        },
+        "Text":{
+          "shape":"ResourceText",
+          "documentation":"<p>The text to display for the resource.</p>"
+        },
+        "Url":{
+          "shape":"ResourceUrl",
+          "documentation":"<p>The URL of the resource.</p>"
+        }
+      },
+      "documentation":"<p>An additional resource for a listing, with its type, display text, and URL.</p>"
+    },
+    "AdditionalResourceList":{
+      "type":"list",
+      "member":{"shape":"AdditionalResource"},
+      "max":8,
+      "min":1
+    },
+    "AdditionalResourcesAlternative":{
+      "type":"structure",
+      "required":[
+        "Value",
+        "Rationale"
+      ],
+      "members":{
+        "Value":{
+          "shape":"AdditionalResourceList",
+          "documentation":"<p>The proposed additional resources.</p>"
+        },
+        "Rationale":{
+          "shape":"Rationale",
+          "documentation":"<p>Why this alternative is recommended.</p>"
+        }
+      },
+      "documentation":"<p>A proposed set of additional resources for a listing.</p>"
+    },
+    "AdditionalResourcesAlternativeList":{
+      "type":"list",
+      "member":{"shape":"AdditionalResourcesAlternative"},
+      "max":3,
+      "min":0
     },
     "AmiProductEntityIdFilter":{
       "type":"structure",
@@ -410,6 +537,93 @@
         "Draft"
       ]
     },
+    "AssessmentIdentifier":{
+      "type":"string",
+      "max":2048,
+      "min":1,
+      "pattern":"^(assessment-[a-zA-Z0-9]+|arn:[a-zA-Z0-9-]+:[a-zA-Z0-9-]+:[a-zA-Z0-9-]*:[0-9]*:[a-zA-Z0-9-]+/Assessment/assessment-[a-zA-Z0-9]+)$"
+    },
+    "AssessmentResult":{
+      "type":"string",
+      "enum":[
+        "PASS",
+        "FAIL"
+      ]
+    },
+    "AssessmentSummary":{
+      "type":"structure",
+      "members":{
+        "AssessmentArn":{
+          "shape":"ARN",
+          "documentation":"<p>The ARN associated with the assessment.</p>"
+        },
+        "AssessmentId":{
+          "shape":"ResourceId",
+          "documentation":"<p>The unique ID of the assessment.</p>"
+        },
+        "FrameworkId":{
+          "shape":"VersionedFrameworkId",
+          "documentation":"<p>The identifier of the framework that was evaluated by this assessment, in the format <code>frameworkId@version</code> (for example, <code>AMISecurity@1.0</code>).</p>"
+        },
+        "AssessmentTargetSummary":{
+          "shape":"AssessmentTargetSummary",
+          "documentation":"<p>Identifies the entity or change set that was assessed.</p>"
+        },
+        "FrameworkSummary":{
+          "shape":"FrameworkSummary",
+          "documentation":"<p>The framework-specific details of the assessed resource. The set member corresponds to the framework identified by <code>FrameworkId</code>.</p>"
+        },
+        "AssessmentResult":{
+          "shape":"AssessmentResult",
+          "documentation":"<p>The overall result of the assessment.</p>"
+        },
+        "CreatedAt":{
+          "shape":"DateTimeISO8601",
+          "documentation":"<p>The date and time the assessment was created, in ISO 8601 format (<code>2018-02-27T13:45:22Z</code>).</p>"
+        },
+        "ExpiresAt":{
+          "shape":"DateTimeISO8601",
+          "documentation":"<p>The date and time the assessment expires, in ISO 8601 format (<code>2018-02-27T13:45:22Z</code>).</p>"
+        }
+      },
+      "documentation":"<p>Summarized information about an assessment.</p>"
+    },
+    "AssessmentSummaryList":{
+      "type":"list",
+      "member":{"shape":"AssessmentSummary"}
+    },
+    "AssessmentTargetFilter":{
+      "type":"structure",
+      "members":{
+        "EntityId":{
+          "shape":"ResourceId",
+          "documentation":"<p>The unique ID of the entity whose assessments you want to list.</p>"
+        },
+        "ChangeSetId":{
+          "shape":"ResourceId",
+          "documentation":"<p>The unique ID of the change set that triggered the assessments you want to list.</p>"
+        },
+        "EntityIds":{
+          "shape":"EntityIdList",
+          "documentation":"<p>A list of up to 50 entity IDs whose assessments you want to list. The response includes only the latest published assessment of each entity. You must also specify <code>FrameworkId</code> in the request, and you can't combine <code>EntityIds</code> with <code>EntityId</code> or <code>ChangeSetId</code>.</p>"
+        }
+      },
+      "documentation":"<p>Filters assessment list results by the resource that was assessed. Provide an entity identifier, a change set identifier, or both.</p>"
+    },
+    "AssessmentTargetSummary":{
+      "type":"structure",
+      "members":{
+        "EntityId":{
+          "shape":"ResourceId",
+          "documentation":"<p>The unique ID of the entity that was assessed.</p>"
+        },
+        "ChangeSetId":{
+          "shape":"ResourceId",
+          "documentation":"<p>The unique ID of the change set that was assessed.</p>"
+        }
+      },
+      "documentation":"<p>Identifies the entity or change set that was assessed.</p>"
+    },
     "BatchDescribeEntitiesRequest":{
       "type":"structure",
       "required":["EntityRequestList"],
@@ -493,11 +707,46 @@
         }
       }
     },
+    "CaseStudiesAlternative":{
+      "type":"structure",
+      "required":[
+        "Value",
+        "Rationale"
+      ],
+      "members":{
+        "Value":{
+          "shape":"CaseStudyList",
+          "documentation":"<p>The proposed case studies.</p>"
+        },
+        "Rationale":{
+          "shape":"Rationale",
+          "documentation":"<p>Why this set of case studies fits the solution.</p>"
+        }
+      },
+      "documentation":"<p>A proposed set of case studies for a solution.</p>"
+    },
+    "CaseStudiesAlternativeList":{
+      "type":"list",
+      "member":{"shape":"CaseStudiesAlternative"},
+      "max":3,
+      "min":0
+    },
+    "CaseStudyList":{
+      "type":"list",
+      "member":{"shape":"ListingCaseStudy"},
+      "max":20,
+      "min":1
+    },
+    "CaseStudyTitle":{
+      "type":"string",
+      "max":200,
+      "min":1
+    },
     "Catalog":{
       "type":"string",
       "max":64,
       "min":1,
-      "pattern":"^[a-zA-Z]+$"
+      "pattern":"^(?![.-])(?!.*[.-]{2})(?![0-9]+\\.[0-9.]+$)[a-zA-Z0-9.-]{1,47}(?<![.-])$"
     },
     "Change":{
       "type":"structure",
@@ -524,7 +773,7 @@
         },
         "DetailsDocument":{
           "shape":"JsonDocumentType",
-          "documentation":"<p>Alternative field that accepts a JSON value instead of a string for <code>ChangeType</code> details. You can use either <code>Details</code> or <code>DetailsDocument</code>, but not both.</p>"
+          "documentation":"<p>Alternative field that accepts a JSON value instead of a string for <code>ChangeType</code> details. You can use either <code>Details</code> or <code>DetailsDocument</code>, but not both.</p> <p>To download the \"DetailsDocument\" shapes, see the <a href=\"https://github.com/awslabs/aws-marketplace-catalog-api-shapes-for-python\">Python</a> and <a href=\"https://github.com/awslabs/aws-marketplace-catalog-api-shapes-for-java/tree/main\">Java</a> shapes on GitHub.</p>"
         },
         "ChangeName":{
           "shape":"ChangeName",
@@ -618,7 +867,7 @@
         },
         "DetailsDocument":{
           "shape":"JsonDocumentType",
-          "documentation":"<p>The JSON value of the details specific to the change type of the requested change.</p>"
+          "documentation":"<p>The JSON value of the details specific to the change type of the requested change.</p> <p>To download the \"DetailsDocument\" shapes, see the <a href=\"https://github.com/awslabs/aws-marketplace-catalog-api-shapes-for-python\">Python</a> and <a href=\"https://github.com/awslabs/aws-marketplace-catalog-api-shapes-for-java/tree/main\">Java</a> shapes on GitHub.</p>"
         },
         "ErrorDetailList":{
           "shape":"ErrorDetailList",
@@ -636,6 +885,18 @@
       "max":255,
       "min":1,
       "pattern":"^[A-Z][\\w]*$"
+    },
+    "CitationList":{
+      "type":"list",
+      "member":{"shape":"RecommendationCitation"},
+      "max":5,
+      "min":0
+    },
+    "CitationUrl":{
+      "type":"string",
+      "max":255,
+      "min":1,
+      "pattern":"^https://\\S+$"
     },
     "ClientRequestToken":{
       "type":"string",
@@ -731,7 +992,8 @@
         "EntityId",
         "LastModifiedDate",
         "ProductTitle",
-        "Visibility"
+        "Visibility",
+        "CompatibleAWSServices"
       ]
     },
     "ContainerProductSummary":{
@@ -798,6 +1060,181 @@
         "Restricted",
         "Draft"
       ]
+    },
+    "ContainerSecurityFilters":{
+      "type":"structure",
+      "members":{
+        "DeliveryOptionId":{
+          "shape":"ResourceId",
+          "documentation":"<p>The unique ID of the delivery option whose Container Security assessments you want to list.</p>"
+        }
+      },
+      "documentation":"<p>Filters that apply to assessments performed against the Container Security framework.</p>"
+    },
+    "ContainerSecuritySummary":{
+      "type":"structure",
+      "members":{
+        "DeliveryOptionId":{
+          "shape":"ResourceId",
+          "documentation":"<p>The unique ID of the delivery option that was evaluated.</p>"
+        }
+      },
+      "documentation":"<p>The details of the resource assessed under the Container Security framework.</p>"
+    },
+    "ContentAlternatives":{
+      "type":"structure",
+      "members":{
+        "Text":{
+          "shape":"TextAlternativeList",
+          "documentation":"<p>The proposed values for a text field, such as <code>ProductTitle</code> or <code>LongDescription</code>. You can have up to 3 alternatives.</p>"
+        },
+        "TextList":{
+          "shape":"TextListAlternativeList",
+          "documentation":"<p>The proposed values for <code>Highlights</code>, <code>SearchKeywords</code>, or <code>Categories</code>. You can have up to 3 alternatives.</p>"
+        },
+        "AdditionalResources":{
+          "shape":"AdditionalResourcesAlternativeList",
+          "documentation":"<p>The proposed values for <code>AdditionalResources</code>. You can have up to 3 alternatives.</p>"
+        },
+        "UseCases":{
+          "shape":"UseCasesAlternativeList",
+          "documentation":"<p>The proposed values for <code>UseCases</code>. You can have up to 3 alternatives.</p>"
+        },
+        "CaseStudies":{
+          "shape":"CaseStudiesAlternativeList",
+          "documentation":"<p>The proposed values for <code>CaseStudies</code>. You can have up to 3 alternatives.</p>"
+        }
+      },
+      "documentation":"<p>The proposed values for a listing field. Exactly one member is set, depending on the field. The list in that member is empty if the status of the recommendation is <code>INSUFFICIENT_CONTEXT</code>.</p>",
+      "union":true
+    },
+    "ContentRecommendation":{
+      "type":"structure",
+      "required":[
+        "Status",
+        "Alternatives",
+        "FollowUpQuestions",
+        "Findings"
+      ],
+      "members":{
+        "Status":{
+          "shape":"ContentRecommendationStatus",
+          "documentation":"<p>The status of the recommendation. Valid values are:</p> <ul> <li> <p> <code>GENERATED</code> - The service proposed values for the field.</p> </li> <li> <p> <code>INSUFFICIENT_CONTEXT</code> - The service couldn't propose a value. The follow-up questions say what is missing.</p> </li> </ul>"
+        },
+        "Alternatives":{
+          "shape":"ContentAlternatives",
+          "documentation":"<p>The proposed values for the field, in ranked order.</p>"
+        },
+        "FollowUpQuestions":{
+          "shape":"FollowUpQuestionList",
+          "documentation":"<p>Questions that you can answer to get a better recommendation. The list is empty if there are none.</p>"
+        },
+        "Findings":{
+          "shape":"FindingList",
+          "documentation":"<p>The checklist of criteria for the field, in ranked order. It includes the criteria that the field passes and the criteria that it fails. The list is empty if there are none.</p>"
+        }
+      },
+      "documentation":"<p>A recommendation for a listing field.</p>"
+    },
+    "ContentRecommendationStatus":{
+      "type":"string",
+      "enum":[
+        "GENERATED",
+        "INSUFFICIENT_CONTEXT"
+      ]
+    },
+    "ControlAssessment":{
+      "type":"structure",
+      "members":{
+        "ControlId":{
+          "shape":"ResourceId",
+          "documentation":"<p>The unique ID of the control that was evaluated.</p>"
+        },
+        "ControlAssessmentResult":{
+          "shape":"ControlAssessmentResult",
+          "documentation":"<p>The result of the control evaluation.</p>"
+        },
+        "VerificationSource":{
+          "shape":"VerificationSource",
+          "documentation":"<p>Where the result of the control came from. This value doesn't say whether the control passed. A control that you attested to can still have a result of <code>PASS</code>. Valid values are:</p> <ul> <li> <p> <code>AWS_VERIFIED</code> - AWS evaluated the control.</p> </li> <li> <p> <code>SELF_ATTESTED</code> - You attested to the result of the control.</p> </li> </ul>"
+        },
+        "Errors":{
+          "shape":"ControlErrorList",
+          "documentation":"<p>An array of <code>ControlError</code> objects associated with the control evaluation.</p>"
+        },
+        "ControlSummary":{
+          "shape":"ControlSummary",
+          "documentation":"<p>A summary of what the control produced, such as recommendations for the listing.</p>"
+        }
+      },
+      "documentation":"<p>The result of evaluating a single control as part of an assessment.</p>"
+    },
+    "ControlAssessmentList":{
+      "type":"list",
+      "member":{"shape":"ControlAssessment"}
+    },
+    "ControlAssessmentResult":{
+      "type":"string",
+      "enum":[
+        "PASS",
+        "FAIL",
+        "NOT_EXECUTED",
+        "EXEMPTION_PASS"
+      ]
+    },
+    "ControlError":{
+      "type":"structure",
+      "members":{
+        "Code":{
+          "shape":"ErrorCode",
+          "documentation":"<p>The error code that identifies the type of error.</p>"
+        },
+        "Message":{
+          "shape":"ErrorMessage",
+          "documentation":"<p>The message for the error.</p>"
+        },
+        "Scope":{
+          "shape":"ErrorScopeList",
+          "documentation":"<p>The list of name-value pairs that identify the resource or attribute that the error applies to.</p>"
+        }
+      },
+      "documentation":"<p>An error reported during the evaluation of a single control.</p>"
+    },
+    "ControlErrorList":{
+      "type":"list",
+      "member":{"shape":"ControlError"}
+    },
+    "ControlInput":{
+      "type":"structure",
+      "required":["ControlId"],
+      "members":{
+        "ControlId":{
+          "shape":"ResourceId",
+          "documentation":"<p>The unique identifier of the control to run.</p>"
+        },
+        "Input":{
+          "shape":"JsonDocumentType",
+          "documentation":"<p>Optional. The input for the control, as a JSON document. The fields that a control accepts depend on the control.</p>"
+        }
+      },
+      "documentation":"<p>A control to run as part of an assessment, and the input to run it with.</p>"
+    },
+    "ControlInputList":{
+      "type":"list",
+      "member":{"shape":"ControlInput"},
+      "max":100,
+      "min":1
+    },
+    "ControlSummary":{
+      "type":"structure",
+      "members":{
+        "ListingRecommendations":{
+          "shape":"ListingRecommendations",
+          "documentation":"<p>The recommendations that a listing recommendations control produced for the listing.</p>"
+        }
+      },
+      "documentation":"<p>A summary of what a control produced. Exactly one member is set, corresponding to the kind of control.</p>",
+      "union":true
     },
     "DataProductEntityIdFilter":{
       "type":"structure",
@@ -976,7 +1413,82 @@
     },
     "DeleteResourcePolicyResponse":{
       "type":"structure",
+      "members":{}
+    },
+    "DescribeAssessmentMaxResultInteger":{
+      "type":"integer",
+      "box":true,
+      "max":100,
+      "min":1
+    },
+    "DescribeAssessmentRequest":{
+      "type":"structure",
+      "required":[
+        "Catalog",
+        "AssessmentIdentifier"
+      ],
       "members":{
+        "Catalog":{
+          "shape":"Catalog",
+          "documentation":"<p>The catalog related to the request. Fixed value: <code>AWSMarketplace</code> </p>"
+        },
+        "AssessmentIdentifier":{
+          "shape":"AssessmentIdentifier",
+          "documentation":"<p>The unique identifier of the assessment to describe. You can provide either the assessment ID (for example, <code>assessment-12345</code>) or the full assessment ARN (for example, <code>arn:aws:aws-marketplace:us-east-1::AWSMarketplace/Assessment/assessment-12345</code>).</p>"
+        },
+        "MaxResults":{
+          "shape":"DescribeAssessmentMaxResultInteger",
+          "documentation":"<p>Specifies the upper limit of <code>ControlAssessment</code> elements returned on a single page. If a value isn't provided, the default value is 50. Valid values range from 1 to 100.</p>"
+        },
+        "NextToken":{
+          "shape":"NextToken",
+          "documentation":"<p>The value of the next token, if it exists. <code>null</code> if there are no more results.</p>"
+        }
+      }
+    },
+    "DescribeAssessmentResponse":{
+      "type":"structure",
+      "members":{
+        "AssessmentArn":{
+          "shape":"ARN",
+          "documentation":"<p>The ARN associated with the assessment.</p>"
+        },
+        "AssessmentId":{
+          "shape":"ResourceId",
+          "documentation":"<p>The unique ID of the assessment.</p>"
+        },
+        "FrameworkId":{
+          "shape":"VersionedFrameworkId",
+          "documentation":"<p>The identifier of the framework that was evaluated by this assessment, in the format <code>frameworkId@version</code> (for example, <code>AMISecurity@1.0</code>).</p>"
+        },
+        "AssessmentTargetSummary":{
+          "shape":"AssessmentTargetSummary",
+          "documentation":"<p>Identifies the entity or change set that was assessed.</p>"
+        },
+        "FrameworkSummary":{
+          "shape":"FrameworkSummary",
+          "documentation":"<p>The framework-specific details of the assessed resource. The set member corresponds to the framework identified by <code>FrameworkId</code>.</p>"
+        },
+        "AssessmentResult":{
+          "shape":"AssessmentResult",
+          "documentation":"<p>The overall result of the assessment.</p>"
+        },
+        "CreatedAt":{
+          "shape":"DateTimeISO8601",
+          "documentation":"<p>The date and time the assessment was created, in ISO 8601 format (<code>2018-02-27T13:45:22Z</code>).</p>"
+        },
+        "ExpiresAt":{
+          "shape":"DateTimeISO8601",
+          "documentation":"<p>The date and time the assessment expires, in ISO 8601 format (<code>2018-02-27T13:45:22Z</code>).</p>"
+        },
+        "ControlAssessments":{
+          "shape":"ControlAssessmentList",
+          "documentation":"<p>An array of <code>ControlAssessment</code> objects, each containing the result of an individual control evaluated as part of the assessment.</p>"
+        },
+        "NextToken":{
+          "shape":"NextToken",
+          "documentation":"<p>The value of the next token, if it exists. <code>null</code> if there are no more results.</p>"
+        }
       }
     },
     "DescribeChangeSetRequest":{
@@ -1091,7 +1603,7 @@
         },
         "DetailsDocument":{
           "shape":"JsonDocumentType",
-          "documentation":"<p>The JSON value of the details specific to the entity.</p>"
+          "documentation":"<p>The JSON value of the details specific to the entity.</p> <p>To download \"DetailsDocument\" shapes, see the <a href=\"https://github.com/awslabs/aws-marketplace-catalog-api-shapes-for-python\">Python</a> and <a href=\"https://github.com/awslabs/aws-marketplace-catalog-api-shapes-for-java/tree/main\">Java</a> shapes on GitHub.</p>"
         }
       }
     },
@@ -1147,6 +1659,12 @@
       "min":1,
       "pattern":"^[a-zA-Z0-9][.a-zA-Z0-9/-]+[a-zA-Z0-9]$"
     },
+    "EntityIdList":{
+      "type":"list",
+      "member":{"shape":"ResourceId"},
+      "max":50,
+      "min":1
+    },
     "EntityNameString":{
       "type":"string",
       "max":255,
@@ -1175,6 +1693,11 @@
       "type":"list",
       "member":{"shape":"EntityRequest"},
       "max":20,
+      "min":1
+    },
+    "EntityRevision":{
+      "type":"string",
+      "max":255,
       "min":1
     },
     "EntitySummary":{
@@ -1227,6 +1750,19 @@
         "ResaleAuthorizationSummary":{
           "shape":"ResaleAuthorizationSummary",
           "documentation":"<p>An object that contains summary information about the Resale Authorization.</p>"
+        },
+        "MachineLearningProductSummary":{"shape":"MachineLearningProductSummary"},
+        "OfferSetSummary":{
+          "shape":"OfferSetSummary",
+          "documentation":"<p>An object that contains summary information about the offer set.</p>"
+        },
+        "ExpressPrivateOfferConfigurationSummary":{
+          "shape":"ExpressPrivateOfferConfigurationSummary",
+          "documentation":"<p>An object that contains summary information about the express private offer configuration.</p>"
+        },
+        "SubsidiaryAuthorizationSummary":{
+          "shape":"SubsidiaryAuthorizationSummary",
+          "documentation":"<p>An object that contains summary information about the subsidiary authorization, such as its status and authorized resource, when the entity type is <code>SubsidiaryAuthorization</code>.</p>"
         }
       },
       "documentation":"<p>This object is a container for common summary information about the entity. The summary doesn't contain the whole entity structure, but it does contain information common across all entities.</p>"
@@ -1267,6 +1803,19 @@
         "ResaleAuthorizationFilters":{
           "shape":"ResaleAuthorizationFilters",
           "documentation":"<p>A filter for Resale Authorizations.</p>"
+        },
+        "MachineLearningProductFilters":{"shape":"MachineLearningProductFilters"},
+        "OfferSetFilters":{
+          "shape":"OfferSetFilters",
+          "documentation":"<p>A filter for offer sets.</p>"
+        },
+        "ExpressPrivateOfferConfigurationFilters":{
+          "shape":"ExpressPrivateOfferConfigurationFilters",
+          "documentation":"<p>A filter for express private offer configurations.</p>"
+        },
+        "SubsidiaryAuthorizationFilters":{
+          "shape":"SubsidiaryAuthorizationFilters",
+          "documentation":"<p>A filter for subsidiary authorizations.</p>"
         }
       },
       "documentation":"<p>Object containing all the filter fields per entity type.</p>",
@@ -1298,10 +1847,29 @@
         "ResaleAuthorizationSort":{
           "shape":"ResaleAuthorizationSort",
           "documentation":"<p>A sort for Resale Authorizations.</p>"
+        },
+        "MachineLearningProductSort":{"shape":"MachineLearningProductSort"},
+        "OfferSetSort":{
+          "shape":"OfferSetSort",
+          "documentation":"<p>A sort for offer sets.</p>"
+        },
+        "ExpressPrivateOfferConfigurationSort":{
+          "shape":"ExpressPrivateOfferConfigurationSort",
+          "documentation":"<p>A sort for express private offer configurations.</p>"
+        },
+        "SubsidiaryAuthorizationSort":{
+          "shape":"SubsidiaryAuthorizationSort",
+          "documentation":"<p>A sort for subsidiary authorizations.</p>"
         }
       },
       "documentation":"<p>Object containing all the sort fields per entity type.</p>",
       "union":true
+    },
+    "ErrorCode":{
+      "type":"string",
+      "max":256,
+      "min":1,
+      "pattern":"^[A-Z_]+$"
     },
     "ErrorCodeString":{
       "type":"string",
@@ -1327,6 +1895,29 @@
       "type":"list",
       "member":{"shape":"ErrorDetail"}
     },
+    "ErrorMessage":{
+      "type":"string",
+      "max":2048,
+      "min":1
+    },
+    "ErrorScope":{
+      "type":"structure",
+      "members":{
+        "Name":{
+          "shape":"ScopeName",
+          "documentation":"<p>The name of the resource field the error applies to (for example, <code>AMI_ID</code>, <code>FILE_PATH</code>, or <code>PACKAGE_NAME</code>).</p>"
+        },
+        "Value":{
+          "shape":"ScopeValue",
+          "documentation":"<p>The value of the resource field the error applies to.</p>"
+        }
+      },
+      "documentation":"<p>A name-value pair that identifies the resource or attribute that a <code>ControlError</code> applies to.</p>"
+    },
+    "ErrorScopeList":{
+      "type":"list",
+      "member":{"shape":"ErrorScope"}
+    },
     "Errors":{
       "type":"map",
       "key":{"shape":"EntityId"},
@@ -1338,12 +1929,206 @@
       "min":1,
       "pattern":"^(.)+$"
     },
+    "ExpressPrivateOfferConfigurationEntityIdFilter":{
+      "type":"structure",
+      "members":{
+        "ValueList":{
+          "shape":"ExpressPrivateOfferConfigurationEntityIdFilterValueList",
+          "documentation":"<p>A list of <code>EntityId</code> values to filter on.</p>"
+        }
+      },
+      "documentation":"<p>The filter for the <code>EntityId</code> of an express private offer configuration.</p>"
+    },
+    "ExpressPrivateOfferConfigurationEntityIdFilterValueList":{
+      "type":"list",
+      "member":{"shape":"ExpressPrivateOfferConfigurationEntityIdString"},
+      "max":10,
+      "min":1
+    },
+    "ExpressPrivateOfferConfigurationEntityIdString":{
+      "type":"string",
+      "max":255,
+      "min":1,
+      "pattern":"^[a-zA-Z0-9][.a-zA-Z0-9/-]+[a-zA-Z0-9]$"
+    },
+    "ExpressPrivateOfferConfigurationFilters":{
+      "type":"structure",
+      "members":{
+        "EntityId":{
+          "shape":"ExpressPrivateOfferConfigurationEntityIdFilter",
+          "documentation":"<p>You can filter on the <code>EntityId</code> of an express private offer configuration.</p>"
+        },
+        "ProductId":{
+          "shape":"ExpressPrivateOfferConfigurationProductIdFilter",
+          "documentation":"<p>You can filter on the <code>ProductId</code> of an express private offer configuration.</p>"
+        },
+        "State":{
+          "shape":"ExpressPrivateOfferConfigurationStateFilter",
+          "documentation":"<p>The state of the express private offer configuration to filter on. Valid values are the following:</p> <ul> <li> <p> <code>ACTIVE</code> – The configuration is active and you can use it to generate offers.</p> </li> <li> <p> <code>INACTIVE</code> – The configuration is deprecated or deleted.</p> </li> </ul>"
+        }
+      },
+      "documentation":"<p>The filter fields for the express private offer configuration entity.</p>"
+    },
+    "ExpressPrivateOfferConfigurationProductIdFilter":{
+      "type":"structure",
+      "members":{
+        "ValueList":{
+          "shape":"ExpressPrivateOfferConfigurationProductIdFilterValueList",
+          "documentation":"<p>A list of <code>ProductId</code> values to filter on.</p>"
+        }
+      },
+      "documentation":"<p>The filter for the <code>ProductId</code> of an express private offer configuration.</p>"
+    },
+    "ExpressPrivateOfferConfigurationProductIdFilterValueList":{
+      "type":"list",
+      "member":{"shape":"ExpressPrivateOfferConfigurationProductIdString"},
+      "max":10,
+      "min":1
+    },
+    "ExpressPrivateOfferConfigurationProductIdString":{
+      "type":"string",
+      "max":255,
+      "min":1,
+      "pattern":"^[a-zA-Z0-9][.a-zA-Z0-9/-]+[a-zA-Z0-9]$"
+    },
+    "ExpressPrivateOfferConfigurationSort":{
+      "type":"structure",
+      "members":{
+        "SortBy":{
+          "shape":"ExpressPrivateOfferConfigurationSortBy",
+          "documentation":"<p>The field to sort by. Valid values are <code>EntityId</code>, <code>LastModifiedDate</code>, <code>ProductId</code>, and <code>State</code>.</p>"
+        },
+        "SortOrder":{
+          "shape":"SortOrder",
+          "documentation":"<p>The sorting order. Valid values are <code>ASCENDING</code> and <code>DESCENDING</code>.</p>"
+        }
+      },
+      "documentation":"<p>The sort fields for express private offer configurations.</p>"
+    },
+    "ExpressPrivateOfferConfigurationSortBy":{
+      "type":"string",
+      "enum":[
+        "EntityId",
+        "LastModifiedDate",
+        "ProductId",
+        "State"
+      ]
+    },
+    "ExpressPrivateOfferConfigurationStateFilter":{
+      "type":"structure",
+      "members":{
+        "ValueList":{
+          "shape":"ExpressPrivateOfferConfigurationStateFilterValueList",
+          "documentation":"<p>A list of <code>State</code> values to filter on. Valid values are <code>ACTIVE</code> and <code>INACTIVE</code>.</p>"
+        }
+      },
+      "documentation":"<p>The filter for the <code>State</code> of an express private offer configuration.</p>"
+    },
+    "ExpressPrivateOfferConfigurationStateFilterValueList":{
+      "type":"list",
+      "member":{"shape":"ExpressPrivateOfferConfigurationStateString"},
+      "max":10,
+      "min":1
+    },
+    "ExpressPrivateOfferConfigurationStateString":{
+      "type":"string",
+      "enum":[
+        "ACTIVE",
+        "INACTIVE"
+      ]
+    },
+    "ExpressPrivateOfferConfigurationSummary":{
+      "type":"structure",
+      "members":{
+        "ProductId":{
+          "shape":"ExpressPrivateOfferConfigurationProductIdString",
+          "documentation":"<p>The product ID associated with the express private offer configuration.</p>"
+        },
+        "State":{
+          "shape":"ExpressPrivateOfferConfigurationStateString",
+          "documentation":"<p>The state of the express private offer configuration. Valid values are the following:</p> <ul> <li> <p> <code>ACTIVE</code> – The configuration is active and you can use it to generate offers.</p> </li> <li> <p> <code>INACTIVE</code> – The configuration is deprecated or deleted.</p> </li> </ul>"
+        }
+      },
+      "documentation":"<p>Summarized information about an express private offer configuration.</p>"
+    },
     "FailureCode":{
       "type":"string",
       "enum":[
         "CLIENT_ERROR",
         "SERVER_FAULT"
       ]
+    },
+    "FeatureRecommendation":{
+      "type":"structure",
+      "required":[
+        "FeatureId",
+        "Action",
+        "Rationale",
+        "Severity",
+        "Status"
+      ],
+      "members":{
+        "FeatureId":{
+          "shape":"RecommendedFeatureId",
+          "documentation":"<p>The feature that is recommended. Valid values are <code>REQUEST_PRIVATE_OFFER</code>, <code>REQUEST_A_DEMO</code>, <code>PROMOTIONAL_MEDIA</code>, <code>FREE_TRIAL</code>, and <code>QUICK_LAUNCH</code>.</p>"
+        },
+        "Action":{
+          "shape":"RecommendedAction",
+          "documentation":"<p>What you should do. It might contain a link to the console.</p>"
+        },
+        "Rationale":{
+          "shape":"Rationale",
+          "documentation":"<p>Why the feature is recommended.</p>"
+        },
+        "Severity":{
+          "shape":"RecommendationSeverity",
+          "documentation":"<p>How much the recommendation blocks the listing. Valid values are <code>BLOCKING</code> and <code>ADVISORY</code>.</p>"
+        },
+        "Status":{
+          "shape":"RecommendedFeatureStatus",
+          "documentation":"<p>Whether the listing has the feature. Valid values are:</p> <ul> <li> <p> <code>PASS</code> - The listing already has the feature.</p> </li> <li> <p> <code>FAIL</code> - The feature is one to turn on.</p> </li> </ul>"
+        }
+      },
+      "documentation":"<p>A recommended AWS Marketplace feature for a listing.</p>"
+    },
+    "FeatureRecommendationList":{
+      "type":"list",
+      "member":{"shape":"FeatureRecommendation"},
+      "max":5,
+      "min":0
+    },
+    "FeatureRecommendations":{
+      "type":"structure",
+      "required":["Recommendations"],
+      "members":{
+        "Recommendations":{
+          "shape":"FeatureRecommendationList",
+          "documentation":"<p>The recommended features, in ranked order. The list has at most one entry for each feature and up to 5 entries.</p>"
+        }
+      },
+      "documentation":"<p>The feature recommendations for a listing, for a product or a solution.</p>"
+    },
+    "FieldName":{
+      "type":"string",
+      "max":255,
+      "min":1,
+      "pattern":"^[a-zA-Z0-9\\-_\\.\\/]+$"
+    },
+    "FieldText":{
+      "type":"string",
+      "max":5000,
+      "min":1
+    },
+    "FieldTextItem":{
+      "type":"string",
+      "max":500,
+      "min":1
+    },
+    "FieldTextList":{
+      "type":"list",
+      "member":{"shape":"FieldTextItem"},
+      "max":15,
+      "min":1
     },
     "Filter":{
       "type":"structure",
@@ -1376,6 +2161,95 @@
       "max":255,
       "min":1,
       "pattern":"^(.)+$"
+    },
+    "FindingDescription":{
+      "type":"string",
+      "max":500,
+      "min":1
+    },
+    "FindingList":{
+      "type":"list",
+      "member":{"shape":"ListingFinding"},
+      "max":30,
+      "min":0
+    },
+    "FollowUpQuestion":{
+      "type":"structure",
+      "required":[
+        "Question",
+        "Justification"
+      ],
+      "members":{
+        "Question":{
+          "shape":"FollowUpQuestionText",
+          "documentation":"<p>The question to answer.</p>"
+        },
+        "Justification":{
+          "shape":"FollowUpQuestionJustification",
+          "documentation":"<p>Why the question is asked.</p>"
+        }
+      },
+      "documentation":"<p>A question that you can answer to get a better recommendation, and the reason that it's asked.</p>"
+    },
+    "FollowUpQuestionJustification":{
+      "type":"string",
+      "max":5000,
+      "min":1
+    },
+    "FollowUpQuestionList":{
+      "type":"list",
+      "member":{"shape":"FollowUpQuestion"},
+      "max":25,
+      "min":0
+    },
+    "FollowUpQuestionText":{
+      "type":"string",
+      "max":255,
+      "min":1
+    },
+    "FrameworkFilters":{
+      "type":"structure",
+      "members":{
+        "AMISecurityFilters":{
+          "shape":"AMISecurityFilters",
+          "documentation":"<p>Filters that apply to assessments performed against the AMI Security framework.</p>"
+        },
+        "ContainerSecurityFilters":{
+          "shape":"ContainerSecurityFilters",
+          "documentation":"<p>Filters that apply to assessments performed against the Container Security framework.</p>"
+        }
+      },
+      "documentation":"<p>Framework-specific filters used to scope <code>ListAssessments</code> results. Set exactly one member, corresponding to the framework you want to filter by.</p>",
+      "union":true
+    },
+    "FrameworkId":{
+      "type":"string",
+      "max":255,
+      "min":1,
+      "pattern":"^[\\w\\-@]+$"
+    },
+    "FrameworkSummary":{
+      "type":"structure",
+      "members":{
+        "AMISecuritySummary":{
+          "shape":"AMISecuritySummary",
+          "documentation":"<p>The details of the resource assessed under the AMI Security framework.</p>"
+        },
+        "ContainerSecuritySummary":{
+          "shape":"ContainerSecuritySummary",
+          "documentation":"<p>The details of the resource assessed under the Container Security framework.</p>"
+        },
+        "ListingQualitySummary":{
+          "shape":"ListingQualitySummary",
+          "documentation":"<p>The details of the resource assessed under the Listing Quality framework.</p>"
+        },
+        "ListingRecommendationsSummary":{
+          "shape":"ListingRecommendationsSummary",
+          "documentation":"<p>The details of the resource assessed under the Listing Recommendations framework.</p>"
+        }
+      },
+      "documentation":"<p>The framework-specific details of the assessed resource. Exactly one member is set, corresponding to the framework that was assessed.</p>",
+      "union":true
     },
     "GetResourcePolicyRequest":{
       "type":"structure",
@@ -1429,9 +2303,57 @@
     },
     "JsonDocumentType":{
       "type":"structure",
-      "members":{
-      },
+      "members":{},
       "document":true
+    },
+    "ListAssessmentsMaxResultInteger":{
+      "type":"integer",
+      "box":true,
+      "max":100,
+      "min":1
+    },
+    "ListAssessmentsRequest":{
+      "type":"structure",
+      "required":["Catalog"],
+      "members":{
+        "Catalog":{
+          "shape":"Catalog",
+          "documentation":"<p>The catalog related to the request. Fixed value: <code>AWSMarketplace</code> </p>"
+        },
+        "FrameworkId":{
+          "shape":"FrameworkId",
+          "documentation":"<p>The unique identifier of a framework. When specified, only assessments performed against this framework are returned. For example, <code>AMISecurity</code>. Required when you use <code>EntityIds</code> in <code>AssessmentTargetFilter</code>.</p>"
+        },
+        "AssessmentTargetFilter":{
+          "shape":"AssessmentTargetFilter",
+          "documentation":"<p>Filters the list of assessments to those performed against a specific entity or change set.</p>"
+        },
+        "FrameworkFilters":{
+          "shape":"FrameworkFilters",
+          "documentation":"<p>Framework-specific filters. Set exactly one member to filter results to assessments performed against that framework.</p>"
+        },
+        "MaxResults":{
+          "shape":"ListAssessmentsMaxResultInteger",
+          "documentation":"<p>Specifies the upper limit of the elements on a single page. If a value isn't provided, the default value is 20. Valid values range from 1 to 100.</p>"
+        },
+        "NextToken":{
+          "shape":"NextToken",
+          "documentation":"<p>The value of the next token, if it exists. <code>null</code> if there are no more results.</p>"
+        }
+      }
+    },
+    "ListAssessmentsResponse":{
+      "type":"structure",
+      "members":{
+        "AssessmentSummaryList":{
+          "shape":"AssessmentSummaryList",
+          "documentation":"<p>An array of <code>AssessmentSummary</code> objects.</p>"
+        },
+        "NextToken":{
+          "shape":"NextToken",
+          "documentation":"<p>The value of the next token, if it exists. <code>null</code> if there are no more results.</p>"
+        }
+      }
     },
     "ListChangeSetsMaxResultInteger":{
       "type":"integer",
@@ -1497,7 +2419,7 @@
         },
         "EntityType":{
           "shape":"EntityType",
-          "documentation":"<p>The type of entities to retrieve. Valid values are: <code>AmiProduct</code>, <code>ContainerProduct</code>, <code>DataProduct</code>, <code>SaaSProduct</code>, <code>ProcurementPolicy</code>, <code>Experience</code>, <code>Audience</code>, <code>BrandingSettings</code>, <code>Offer</code>, <code>Seller</code>, <code>ResaleAuthorization</code>.</p>"
+          "documentation":"<p>The type of entities to retrieve. Valid values are: <code>AmiProduct</code>, <code>ContainerProduct</code>, <code>DataProduct</code>, <code>SaaSProduct</code>, <code>ProcurementPolicy</code>, <code>Experience</code>, <code>Audience</code>, <code>BrandingSettings</code>, <code>Offer</code>, <code>OfferSet</code>, <code>Seller</code>, <code>ResaleAuthorization</code>, <code>Solution</code>, <code>SubsidiaryAuthorization</code>.</p>"
         },
         "FilterList":{
           "shape":"FilterList",
@@ -1565,11 +2487,332 @@
         }
       }
     },
+    "ListingCaseStudy":{
+      "type":"structure",
+      "required":[
+        "Id",
+        "Title",
+        "Rationale"
+      ],
+      "members":{
+        "Id":{
+          "shape":"EntityId",
+          "documentation":"<p>The ID of the case study entity. Identify a case study by this ID and not by <code>Title</code>, which you can edit.</p>"
+        },
+        "Title":{
+          "shape":"CaseStudyTitle",
+          "documentation":"<p>The title of the case study.</p>"
+        },
+        "Rationale":{
+          "shape":"Rationale",
+          "documentation":"<p>Why this case study was selected.</p>"
+        }
+      },
+      "documentation":"<p>A recommended case study.</p>"
+    },
+    "ListingFinding":{
+      "type":"structure",
+      "required":[
+        "Action",
+        "Description",
+        "Severity",
+        "Status"
+      ],
+      "members":{
+        "Action":{
+          "shape":"RecommendedAction",
+          "documentation":"<p>What you should do to meet the criterion.</p>"
+        },
+        "Description":{
+          "shape":"FindingDescription",
+          "documentation":"<p>What the criterion asks for. The text is the same for every listing. The reasoning for a specific listing is in the rationale of the alternatives.</p>"
+        },
+        "Severity":{
+          "shape":"RecommendationSeverity",
+          "documentation":"<p>How much the criterion blocks the listing. It is set on every row. For a row with a status of <code>PASS</code>, it is the weight of a criterion that is already met. Valid values are <code>BLOCKING</code> and <code>ADVISORY</code>.</p>"
+        },
+        "Status":{
+          "shape":"ListingFindingStatus",
+          "documentation":"<p>The result for the criterion. Valid values are:</p> <ul> <li> <p> <code>PASS</code> - The criterion is met and no action is needed.</p> </li> <li> <p> <code>FAIL</code> - The criterion isn't met or wasn't scored.</p> </li> </ul> <p>This value is different from the status of the content recommendation.</p>"
+        }
+      },
+      "documentation":"<p>One row of the checklist of criteria for a listing field. A row is either a criterion that the field already meets or advice for a criterion that it doesn't.</p>"
+    },
+    "ListingFindingStatus":{
+      "type":"string",
+      "enum":[
+        "PASS",
+        "FAIL"
+      ]
+    },
+    "ListingQualitySummary":{
+      "type":"structure",
+      "required":["Tier"],
+      "members":{
+        "Tier":{
+          "shape":"ListingQualityTier",
+          "documentation":"<p>The quality tier of the listing. Valid values are <code>NEEDS_IMPROVEMENT</code>, <code>BASIC</code>, <code>STRONG</code>, and <code>EXCELLENT</code>.</p>"
+        },
+        "EntityRevision":{
+          "shape":"EntityRevision",
+          "documentation":"<p>The revision of the entity that the tier was evaluated against. To check whether the tier is out of date, compare this value with the current revision of the entity.</p>"
+        }
+      },
+      "documentation":"<p>The details of the resource assessed under the Listing Quality framework.</p>"
+    },
+    "ListingQualityTier":{
+      "type":"string",
+      "enum":[
+        "NEEDS_IMPROVEMENT",
+        "BASIC",
+        "STRONG",
+        "EXCELLENT"
+      ]
+    },
+    "ListingRecommendations":{
+      "type":"structure",
+      "members":{
+        "ProductContentRecommendations":{
+          "shape":"ProductContentRecommendations",
+          "documentation":"<p>The content recommendations for a product listing.</p>"
+        },
+        "SolutionContentRecommendations":{
+          "shape":"SolutionContentRecommendations",
+          "documentation":"<p>The content recommendations for a solution listing.</p>"
+        },
+        "FeatureRecommendations":{
+          "shape":"FeatureRecommendations",
+          "documentation":"<p>The recommendations for AWS Marketplace features to use with the listing, for a product or a solution.</p>"
+        }
+      },
+      "documentation":"<p>The recommendations that a listing recommendations control produced. Exactly one member is set, corresponding to the control: content recommendations for a product, content recommendations for a solution, or feature recommendations.</p>",
+      "union":true
+    },
+    "ListingRecommendationsSummary":{
+      "type":"structure",
+      "required":["Tier"],
+      "members":{
+        "Tier":{
+          "shape":"ListingQualityTier",
+          "documentation":"<p>The quality tier of the listing. Valid values are <code>NEEDS_IMPROVEMENT</code>, <code>BASIC</code>, <code>STRONG</code>, and <code>EXCELLENT</code>.</p>"
+        },
+        "EntityRevision":{
+          "shape":"EntityRevision",
+          "documentation":"<p>The revision of the entity that the recommendations were generated against. To check whether the recommendations are out of date, compare this value with the current revision of the entity.</p>"
+        }
+      },
+      "documentation":"<p>The details of the resource assessed under the Listing Recommendations framework.</p>"
+    },
+    "ListingUseCase":{
+      "type":"structure",
+      "required":[
+        "Id",
+        "Rank",
+        "Name",
+        "Group",
+        "Subgroup",
+        "Rationale"
+      ],
+      "members":{
+        "Id":{
+          "shape":"UseCaseId",
+          "documentation":"<p>The unique identifier of the use case.</p>"
+        },
+        "Rank":{
+          "shape":"UseCaseRank",
+          "documentation":"<p>The rank of the use case. A rank of 1 is the strongest match. Valid values range from 1 to 5.</p>"
+        },
+        "Name":{
+          "shape":"UseCaseTaxonomyValue",
+          "documentation":"<p>The name of the use case.</p>"
+        },
+        "Group":{
+          "shape":"UseCaseTaxonomyValue",
+          "documentation":"<p>The group of the use case in the taxonomy.</p>"
+        },
+        "Subgroup":{
+          "shape":"UseCaseTaxonomyValue",
+          "documentation":"<p>The subgroup of the use case in the taxonomy.</p>"
+        },
+        "UseCaseDetails":{
+          "shape":"UseCaseDetails",
+          "documentation":"<p>How the solution serves the use case.</p>"
+        },
+        "Rationale":{
+          "shape":"Rationale",
+          "documentation":"<p>Why this use case is recommended.</p>"
+        }
+      },
+      "documentation":"<p>A use case from the AWS Marketplace use case taxonomy.</p>"
+    },
+    "MachineLearningProductEntityIdFilter":{
+      "type":"structure",
+      "members":{
+        "ValueList":{
+          "shape":"MachineLearningProductEntityIdFilterValueList",
+          "documentation":"<p>A list of entity IDs to filter by. The operation returns machine learning products with entity IDs that match the values in this list.</p>"
+        }
+      },
+      "documentation":"<p>The filter for machine learning product entity IDs.</p>"
+    },
+    "MachineLearningProductEntityIdFilterValueList":{
+      "type":"list",
+      "member":{"shape":"MachineLearningProductEntityIdString"},
+      "documentation":"<p>A list of entity ID values to filter by. You can include up to 10 entity IDs in this list.</p>",
+      "max":10,
+      "min":1
+    },
+    "MachineLearningProductEntityIdString":{
+      "type":"string",
+      "documentation":"<p>The entity ID of a machine learning product. This string uniquely identifies the product.</p>",
+      "max":255,
+      "min":1,
+      "pattern":"^[a-zA-Z0-9][.a-zA-Z0-9/-]+[a-zA-Z0-9]$"
+    },
+    "MachineLearningProductFilters":{
+      "type":"structure",
+      "members":{
+        "EntityId":{
+          "shape":"MachineLearningProductEntityIdFilter",
+          "documentation":"<p>Filter machine learning products by their entity IDs.</p>"
+        },
+        "LastModifiedDate":{
+          "shape":"MachineLearningProductLastModifiedDateFilter",
+          "documentation":"<p>Filter machine learning products by their last modified date.</p>"
+        },
+        "ProductTitle":{
+          "shape":"MachineLearningProductTitleFilter",
+          "documentation":"<p>Filter machine learning products by their product titles.</p>"
+        },
+        "Visibility":{
+          "shape":"MachineLearningProductVisibilityFilter",
+          "documentation":"<p>Filter machine learning products by their visibility status.</p>"
+        }
+      },
+      "documentation":"<p>The filters that you can use with the ListEntities operation to filter machine learning products. You can filter by <code>EntityId</code>, <code>astModifiedDate</code>, <code>ProductTitle</code>, and <code>Visibility</code>.</p>"
+    },
+    "MachineLearningProductLastModifiedDateFilter":{
+      "type":"structure",
+      "members":{
+        "DateRange":{
+          "shape":"MachineLearningProductLastModifiedDateFilterDateRange",
+          "documentation":"<p>A date range to filter by. The operation returns machine learning products with last modified dates that fall within this range.</p>"
+        }
+      },
+      "documentation":"<p>The filter for machine learning product last modified date.</p>"
+    },
+    "MachineLearningProductLastModifiedDateFilterDateRange":{
+      "type":"structure",
+      "members":{
+        "AfterValue":{
+          "shape":"DateTimeISO8601",
+          "documentation":"<p>The start date (inclusive) of the date range. The operation returns machine learning products with last modified dates on or after this date.</p>"
+        },
+        "BeforeValue":{
+          "shape":"DateTimeISO8601",
+          "documentation":"<p>The end date (inclusive) of the date range. The operation returns machine learning products with last modified dates on or before this date.</p>"
+        }
+      },
+      "documentation":"<p>A date range for filtering machine learning products by their last modified date.</p>"
+    },
+    "MachineLearningProductSort":{
+      "type":"structure",
+      "members":{
+        "SortBy":{
+          "shape":"MachineLearningProductSortBy",
+          "documentation":"<p>The field to sort by. Valid values: <code>EntityId</code>, <code>LastModifiedDate</code>, <code>ProductTitle</code>, and <code>Visibility</code>.</p>"
+        },
+        "SortOrder":{
+          "shape":"SortOrder",
+          "documentation":"<p>The sort order. Valid values are <code>ASC</code> (ascending) and <code>DESC</code> (descending).</p>"
+        }
+      },
+      "documentation":"<p>The sort options for machine learning products.</p>"
+    },
+    "MachineLearningProductSortBy":{
+      "type":"string",
+      "documentation":"<p>The fields that you can sort machine learning products by.</p>",
+      "enum":[
+        "EntityId",
+        "LastModifiedDate",
+        "ProductTitle",
+        "Visibility"
+      ]
+    },
+    "MachineLearningProductSummary":{
+      "type":"structure",
+      "members":{
+        "ProductTitle":{
+          "shape":"MachineLearningProductTitleString",
+          "documentation":"<p>The title of the machine learning product.</p>"
+        },
+        "Visibility":{
+          "shape":"MachineLearningProductVisibilityString",
+          "documentation":"<p>The visibility status of the machine learning product. Valid values are <code>Limited</code>, <code>Public</code>, <code>Restricted</code>, and <code>Draft</code>.</p>"
+        }
+      },
+      "documentation":"<p>A summary of a machine learning product.</p>"
+    },
+    "MachineLearningProductTitleFilter":{
+      "type":"structure",
+      "members":{
+        "ValueList":{
+          "shape":"MachineLearningProductTitleFilterValueList",
+          "documentation":"<p>A list of product titles to filter by. The operation returns machine learning products with titles that exactly match the values in this list.</p>"
+        },
+        "WildCardValue":{
+          "shape":"MachineLearningProductTitleString",
+          "documentation":"<p>A wildcard value to filter product titles. The operation returns machine learning products with titles that match this wildcard pattern.</p>"
+        }
+      },
+      "documentation":"<p>The filter for machine learning product titles.</p>"
+    },
+    "MachineLearningProductTitleFilterValueList":{
+      "type":"list",
+      "member":{"shape":"MachineLearningProductTitleString"},
+      "documentation":"<p>A list of product title values to filter by. You can include up to 10 product titles in this list.</p>",
+      "max":10,
+      "min":1
+    },
+    "MachineLearningProductTitleString":{
+      "type":"string",
+      "documentation":"<p>The title of a machine learning product.</p>",
+      "max":255,
+      "min":1,
+      "pattern":"^(.)+$"
+    },
+    "MachineLearningProductVisibilityFilter":{
+      "type":"structure",
+      "members":{
+        "ValueList":{
+          "shape":"MachineLearningProductVisibilityFilterValueList",
+          "documentation":"<p>A list of visibility values to filter by. The operation returns machine learning products with visibility status that match the values in this list.</p>"
+        }
+      },
+      "documentation":"<p>The filter for machine learning product visibility status.</p>"
+    },
+    "MachineLearningProductVisibilityFilterValueList":{
+      "type":"list",
+      "member":{"shape":"MachineLearningProductVisibilityString"},
+      "documentation":"<p>A list of visibility status values to filter by. You can include up to 10 visibility status values in this list.</p>",
+      "max":10,
+      "min":1
+    },
+    "MachineLearningProductVisibilityString":{
+      "type":"string",
+      "documentation":"<p>The visibility status of a machine learning product. Valid values are:</p> <ul> <li> <p> <code>Limited</code> - The product is available to a limited set of buyers.</p> </li> <li> <p> <code>Public</code> - The product is publicly available to all buyers.</p> </li> <li> <p> <code>Restricted</code> - The product has restricted availability.</p> </li> <li> <p> <code>Draft</code> - The product is in draft state and not yet available to buyers.</p> </li> </ul>",
+      "enum":[
+        "Limited",
+        "Public",
+        "Restricted",
+        "Draft"
+      ]
+    },
     "NextToken":{
       "type":"string",
-      "max":2048,
+      "max":4096,
       "min":1,
-      "pattern":"^[\\w+=.:@\\-\\/]$"
+      "pattern":"^[\\w+=.:@\\-\\/]+$"
     },
     "OfferAvailabilityEndDateFilter":{
       "type":"structure",
@@ -1623,6 +2866,29 @@
       "min":12,
       "pattern":"^\\d{12}$"
     },
+    "OfferCreatedBySourceFilter":{
+      "type":"structure",
+      "members":{
+        "ValueList":{
+          "shape":"OfferCreatedBySourceFilterValueList",
+          "documentation":"<p>Allows filtering on the <code>CreatedBySource</code> of an offer with list input.</p>"
+        }
+      },
+      "documentation":"<p>Allows filtering on the <code>CreatedBySource</code> of an offer.</p>"
+    },
+    "OfferCreatedBySourceFilterValueList":{
+      "type":"list",
+      "member":{"shape":"OfferCreatedBySourceString"},
+      "max":2,
+      "min":1
+    },
+    "OfferCreatedBySourceString":{
+      "type":"string",
+      "enum":[
+        "Seller",
+        "AwsMarketplace"
+      ]
+    },
     "OfferEntityIdFilter":{
       "type":"structure",
       "members":{
@@ -1664,6 +2930,10 @@
           "shape":"OfferResaleAuthorizationIdFilter",
           "documentation":"<p>Allows filtering on the <code>ResaleAuthorizationId</code> of an offer.</p> <note> <p>Not all offers have a <code>ResaleAuthorizationId</code>. The response will only include offers for which you have permissions.</p> </note>"
         },
+        "SubsidiaryAuthorizationId":{
+          "shape":"OfferSubsidiaryAuthorizationIdFilter",
+          "documentation":"<p>A filter that matches offers by the ID of the subsidiary authorization that they were created from.</p> <note> <p>Not all offers have a <code>SubsidiaryAuthorizationId</code>.</p> </note>"
+        },
         "ReleaseDate":{
           "shape":"OfferReleaseDateFilter",
           "documentation":"<p>Allows filtering on the <code>ReleaseDate</code> of an offer.</p>"
@@ -1687,6 +2957,22 @@
         "LastModifiedDate":{
           "shape":"OfferLastModifiedDateFilter",
           "documentation":"<p>Allows filtering on the <code>LastModifiedDate</code> of an offer.</p>"
+        },
+        "OfferSetId":{
+          "shape":"OfferSetIdFilter",
+          "documentation":"<p>Allows filtering on the <code>OfferSetId</code> of an offer.</p>"
+        },
+        "TargetAgreementId":{
+          "shape":"OfferTargetAgreementIdFilter",
+          "documentation":"<p>Allows filtering on the <code>TargetAgreementId</code> of an offer.</p>"
+        },
+        "TargetAgreementIntent":{
+          "shape":"OfferTargetAgreementIntentFilter",
+          "documentation":"<p>Allows filtering on the <code>TargetAgreementIntent</code> of an offer.</p>"
+        },
+        "CreatedBySource":{
+          "shape":"OfferCreatedBySourceFilter",
+          "documentation":"<p>Allows filtering on the <code>CreatedBySource</code> of an offer.</p>"
         }
       },
       "documentation":"<p>Object containing all the filter fields for offers entity. Client can add only one wildcard filter and a maximum of 8 filters in a single <code>ListEntities</code> request.</p>"
@@ -1809,6 +3095,278 @@
       "min":1,
       "pattern":"^[a-zA-Z0-9][.a-zA-Z0-9/-]+[a-zA-Z0-9]$"
     },
+    "OfferSetAssociatedOfferIdsFilter":{
+      "type":"structure",
+      "members":{
+        "ValueList":{
+          "shape":"OfferSetAssociatedOfferIdsFilterValueList",
+          "documentation":"<p>Allows filtering on the <code>AssociatedOfferIds</code> of an offer set with list input.</p>"
+        }
+      },
+      "documentation":"<p>Allows filtering on the <code>AssociatedOfferIds</code> of an offer set.</p>"
+    },
+    "OfferSetAssociatedOfferIdsFilterValueList":{
+      "type":"list",
+      "member":{"shape":"OfferSetAssociatedOfferIdsString"},
+      "max":10,
+      "min":1
+    },
+    "OfferSetAssociatedOfferIdsList":{
+      "type":"list",
+      "member":{"shape":"OfferSetAssociatedOfferIdsString"},
+      "max":10,
+      "min":0
+    },
+    "OfferSetAssociatedOfferIdsString":{
+      "type":"string",
+      "max":255,
+      "min":1,
+      "pattern":"^[a-zA-Z0-9][.a-zA-Z0-9/-]+[a-zA-Z0-9]$"
+    },
+    "OfferSetEntityIdFilter":{
+      "type":"structure",
+      "members":{
+        "ValueList":{
+          "shape":"OfferSetEntityIdFilterValueList",
+          "documentation":"<p>Allows filtering on entity id of an offer set with list input.</p>"
+        }
+      },
+      "documentation":"<p>Allows filtering on the entity id of an offer set.</p>"
+    },
+    "OfferSetEntityIdFilterValueList":{
+      "type":"list",
+      "member":{"shape":"OfferSetEntityIdString"},
+      "max":10,
+      "min":1
+    },
+    "OfferSetEntityIdString":{
+      "type":"string",
+      "max":255,
+      "min":1,
+      "pattern":"^offerset-[a-zA-Z0-9][.a-zA-Z0-9/-]+[a-zA-Z0-9]$"
+    },
+    "OfferSetFilters":{
+      "type":"structure",
+      "members":{
+        "EntityId":{
+          "shape":"OfferSetEntityIdFilter",
+          "documentation":"<p>Allows filtering on <code>EntityId</code> of an offer set.</p>"
+        },
+        "Name":{
+          "shape":"OfferSetNameFilter",
+          "documentation":"<p>Allows filtering on the <code>Name</code> of an offer set.</p>"
+        },
+        "State":{
+          "shape":"OfferSetStateFilter",
+          "documentation":"<p>Allows filtering on the <code>State</code> of an offer set.</p>"
+        },
+        "ReleaseDate":{
+          "shape":"OfferSetReleaseDateFilter",
+          "documentation":"<p>Allows filtering on the <code>ReleaseDate</code> of an offer set.</p>"
+        },
+        "AssociatedOfferIds":{
+          "shape":"OfferSetAssociatedOfferIdsFilter",
+          "documentation":"<p>Allows filtering on the <code>AssociatedOfferIds</code> of an offer set.</p>"
+        },
+        "SolutionId":{
+          "shape":"OfferSetSolutionIdFilter",
+          "documentation":"<p>Allows filtering on the <code>SolutionId</code> of an offer set.</p>"
+        },
+        "LastModifiedDate":{
+          "shape":"OfferSetLastModifiedDateFilter",
+          "documentation":"<p>Allows filtering on the <code>LastModifiedDate</code> of an offer set.</p>"
+        }
+      },
+      "documentation":"<p>Object containing all the filter fields for offer sets entity. Client can add a maximum of 8 filters in a single <code>ListEntities</code> request.</p>"
+    },
+    "OfferSetIdFilter":{
+      "type":"structure",
+      "members":{
+        "ValueList":{
+          "shape":"OfferSetIdFilterValueList",
+          "documentation":"<p>Allows filtering on the <code>OfferSetId</code> of an offer.</p>"
+        }
+      },
+      "documentation":"<p>Allows filtering on the <code>OfferSetId</code> of an offer.</p>"
+    },
+    "OfferSetIdFilterValueList":{
+      "type":"list",
+      "member":{"shape":"OfferSetIdString"},
+      "max":10,
+      "min":1
+    },
+    "OfferSetIdString":{
+      "type":"string",
+      "max":50,
+      "min":1,
+      "pattern":"^offerset-[a-zA-Z0-9][.a-zA-Z0-9/-]+[a-zA-Z0-9]$"
+    },
+    "OfferSetLastModifiedDateFilter":{
+      "type":"structure",
+      "members":{
+        "DateRange":{
+          "shape":"OfferSetLastModifiedDateFilterDateRange",
+          "documentation":"<p>Allows filtering on the <code>LastModifiedDate</code> of an offer set with date range as input.</p>"
+        }
+      },
+      "documentation":"<p>Allows filtering on the <code>LastModifiedDate</code> of an offer set.</p>"
+    },
+    "OfferSetLastModifiedDateFilterDateRange":{
+      "type":"structure",
+      "members":{
+        "AfterValue":{
+          "shape":"DateTimeISO8601",
+          "documentation":"<p>Allows filtering on the <code>LastModifiedDate</code> of an offer set after a date.</p>"
+        },
+        "BeforeValue":{
+          "shape":"DateTimeISO8601",
+          "documentation":"<p>Allows filtering on the <code>LastModifiedDate</code> of an offer set before a date.</p>"
+        }
+      },
+      "documentation":"<p>Allows filtering on the <code>LastModifiedDate</code> of an offer set with date range as input.</p>"
+    },
+    "OfferSetNameFilter":{
+      "type":"structure",
+      "members":{
+        "ValueList":{
+          "shape":"OfferSetNameFilterValueList",
+          "documentation":"<p>Allows filtering on the <code>Name</code> of an offer set with list input.</p>"
+        }
+      },
+      "documentation":"<p>Allows filtering on the <code>Name</code> of an offer set.</p>"
+    },
+    "OfferSetNameFilterValueList":{
+      "type":"list",
+      "member":{"shape":"OfferSetNameString"},
+      "max":10,
+      "min":1
+    },
+    "OfferSetNameString":{
+      "type":"string",
+      "max":150,
+      "min":1,
+      "pattern":"^(.)+$"
+    },
+    "OfferSetReleaseDateFilter":{
+      "type":"structure",
+      "members":{
+        "DateRange":{
+          "shape":"OfferSetReleaseDateFilterDateRange",
+          "documentation":"<p>Allows filtering on the <code>ReleaseDate</code> of an offer set with date range as input.</p>"
+        }
+      },
+      "documentation":"<p>Allows filtering on the <code>ReleaseDate</code> of an offer set.</p>"
+    },
+    "OfferSetReleaseDateFilterDateRange":{
+      "type":"structure",
+      "members":{
+        "AfterValue":{
+          "shape":"DateTimeISO8601",
+          "documentation":"<p>Allows filtering on the <code>ReleaseDate</code> of offer set after a date.</p>"
+        },
+        "BeforeValue":{
+          "shape":"DateTimeISO8601",
+          "documentation":"<p>Allows filtering on the <code>ReleaseDate</code> of offer set before a date.</p>"
+        }
+      },
+      "documentation":"<p>Allows filtering on the <code>ReleaseDate</code> of an offer set with date range as input.</p>"
+    },
+    "OfferSetSolutionIdFilter":{
+      "type":"structure",
+      "members":{
+        "ValueList":{
+          "shape":"OfferSetSolutionIdFilterValueList",
+          "documentation":"<p>Allows filtering on the <code>SolutionId</code> of an offer set with list input.</p>"
+        }
+      },
+      "documentation":"<p>Allows filtering on the <code>SolutionId</code> of an offer set.</p>"
+    },
+    "OfferSetSolutionIdFilterValueList":{
+      "type":"list",
+      "member":{"shape":"OfferSetSolutionIdString"},
+      "max":10,
+      "min":1
+    },
+    "OfferSetSolutionIdString":{
+      "type":"string",
+      "max":50,
+      "min":1,
+      "pattern":"^[a-zA-Z0-9][.a-zA-Z0-9/-]+[a-zA-Z0-9]$"
+    },
+    "OfferSetSort":{
+      "type":"structure",
+      "members":{
+        "SortBy":{
+          "shape":"OfferSetSortBy",
+          "documentation":"<p>Allows to sort offer sets.</p>"
+        },
+        "SortOrder":{
+          "shape":"SortOrder",
+          "documentation":"<p>Allows to sort offer sets.</p>"
+        }
+      },
+      "documentation":"<p>Allows to sort offer sets.</p>"
+    },
+    "OfferSetSortBy":{
+      "type":"string",
+      "enum":[
+        "Name",
+        "State",
+        "ReleaseDate",
+        "SolutionId",
+        "EntityId",
+        "LastModifiedDate"
+      ]
+    },
+    "OfferSetStateFilter":{
+      "type":"structure",
+      "members":{
+        "ValueList":{
+          "shape":"OfferSetStateFilterValueList",
+          "documentation":"<p>Allows filtering on the <code>State</code> of an offer set with list input.</p>"
+        }
+      },
+      "documentation":"<p>Allows filtering on the <code>State</code> of an offer set.</p>"
+    },
+    "OfferSetStateFilterValueList":{
+      "type":"list",
+      "member":{"shape":"OfferSetStateString"},
+      "max":2,
+      "min":1
+    },
+    "OfferSetStateString":{
+      "type":"string",
+      "enum":[
+        "Draft",
+        "Released"
+      ]
+    },
+    "OfferSetSummary":{
+      "type":"structure",
+      "members":{
+        "Name":{
+          "shape":"OfferSetNameString",
+          "documentation":"<p>The name of the offer set.</p>"
+        },
+        "State":{
+          "shape":"OfferSetStateString",
+          "documentation":"<p>The state of the offer set.</p>"
+        },
+        "ReleaseDate":{
+          "shape":"DateTimeISO8601",
+          "documentation":"<p>The release date of the offer set.</p>"
+        },
+        "AssociatedOfferIds":{
+          "shape":"OfferSetAssociatedOfferIdsList",
+          "documentation":"<p>The list of offer IDs associated with the offer set.</p>"
+        },
+        "SolutionId":{
+          "shape":"OfferSetSolutionIdString",
+          "documentation":"<p>The solution ID associated with the offer set.</p>"
+        }
+      },
+      "documentation":"<p>Summarized information about an offer set.</p>"
+    },
     "OfferSort":{
       "type":"structure",
       "members":{
@@ -1830,12 +3388,17 @@
         "Name",
         "ProductId",
         "ResaleAuthorizationId",
+        "SubsidiaryAuthorizationId",
         "ReleaseDate",
         "AvailabilityEndDate",
         "BuyerAccounts",
         "State",
         "Targeting",
-        "LastModifiedDate"
+        "LastModifiedDate",
+        "OfferSetId",
+        "TargetAgreementId",
+        "TargetAgreementIntent",
+        "CreatedBySource"
       ]
     },
     "OfferStateFilter":{
@@ -1861,6 +3424,28 @@
         "Released"
       ]
     },
+    "OfferSubsidiaryAuthorizationIdFilter":{
+      "type":"structure",
+      "members":{
+        "ValueList":{
+          "shape":"OfferSubsidiaryAuthorizationIdFilterValueList",
+          "documentation":"<p>A list of subsidiary authorization IDs to filter offers by. You can include up to 10 subsidiary authorization IDs in this list.</p>"
+        }
+      },
+      "documentation":"<p>A filter that matches offers by the ID of the subsidiary authorization they were created from.</p> <note> <p>Not all offers have a <code>SubsidiaryAuthorizationId</code>.</p> </note>"
+    },
+    "OfferSubsidiaryAuthorizationIdFilterValueList":{
+      "type":"list",
+      "member":{"shape":"OfferSubsidiaryAuthorizationIdString"},
+      "max":10,
+      "min":1
+    },
+    "OfferSubsidiaryAuthorizationIdString":{
+      "type":"string",
+      "max":22,
+      "min":1,
+      "pattern":"^subauthz-[a-zA-Z0-9]{13}$"
+    },
     "OfferSummary":{
       "type":"structure",
       "members":{
@@ -1875,6 +3460,10 @@
         "ResaleAuthorizationId":{
           "shape":"OfferResaleAuthorizationIdString",
           "documentation":"<p>The ResaleAuthorizationId of the offer.</p>"
+        },
+        "SubsidiaryAuthorizationId":{
+          "shape":"OfferSubsidiaryAuthorizationIdString",
+          "documentation":"<p>The ID of the subsidiary authorization that the offer was created from. The ID begins with <code>subauthz-</code> followed by 13 alphanumeric characters.</p>"
         },
         "ReleaseDate":{
           "shape":"DateTimeISO8601",
@@ -1895,9 +3484,70 @@
         "Targeting":{
           "shape":"OfferTargetingList",
           "documentation":"<p>The targeting in the offer.</p>"
+        },
+        "OfferSetId":{
+          "shape":"OfferSetIdString",
+          "documentation":"<p>The offer set ID of the offer.</p>"
+        },
+        "TargetAgreementId":{
+          "shape":"OfferTargetAgreementIdString",
+          "documentation":"<p>The target agreement ID of the offer.</p>"
+        },
+        "TargetAgreementIntent":{
+          "shape":"OfferTargetAgreementIntentString",
+          "documentation":"<p>The target agreement intent of the offer.</p>"
+        },
+        "CreatedBySource":{
+          "shape":"OfferCreatedBySourceString",
+          "documentation":"<p>The creation source of the offer.</p>"
         }
       },
       "documentation":"<p>Summarized information about an offer.</p>"
+    },
+    "OfferTargetAgreementIdFilter":{
+      "type":"structure",
+      "members":{
+        "ValueList":{
+          "shape":"OfferTargetAgreementIdFilterValueList",
+          "documentation":"<p>Allows filtering on the <code>TargetAgreementId</code> of an offer with list input.</p>"
+        }
+      },
+      "documentation":"<p>Allows filtering on the <code>TargetAgreementId</code> of an offer.</p>"
+    },
+    "OfferTargetAgreementIdFilterValueList":{
+      "type":"list",
+      "member":{"shape":"OfferTargetAgreementIdString"},
+      "max":10,
+      "min":1
+    },
+    "OfferTargetAgreementIdString":{
+      "type":"string",
+      "max":64,
+      "min":1,
+      "pattern":"^(.)+$"
+    },
+    "OfferTargetAgreementIntentFilter":{
+      "type":"structure",
+      "members":{
+        "ValueList":{
+          "shape":"OfferTargetAgreementIntentFilterValueList",
+          "documentation":"<p>Allows filtering on the <code>TargetAgreementIntent</code> of an offer with list input.</p>"
+        }
+      },
+      "documentation":"<p>Allows filtering on the <code>TargetAgreementIntent</code> of an offer.</p>"
+    },
+    "OfferTargetAgreementIntentFilterValueList":{
+      "type":"list",
+      "member":{"shape":"OfferTargetAgreementIntentString"},
+      "max":2,
+      "min":1
+    },
+    "OfferTargetAgreementIntentString":{
+      "type":"string",
+      "enum":[
+        "Renew",
+        "Amend"
+      ]
     },
     "OfferTargetingFilter":{
       "type":"structure",
@@ -1937,6 +3587,49 @@
         "SHARED"
       ]
     },
+    "ProductContentRecommendations":{
+      "type":"structure",
+      "required":["Citations"],
+      "members":{
+        "ProductTitle":{
+          "shape":"ContentRecommendation",
+          "documentation":"<p>The recommendation for the product title.</p>"
+        },
+        "ShortDescription":{
+          "shape":"ContentRecommendation",
+          "documentation":"<p>The recommendation for the short description.</p>"
+        },
+        "LongDescription":{
+          "shape":"ContentRecommendation",
+          "documentation":"<p>The recommendation for the long description.</p>"
+        },
+        "SupportDescription":{
+          "shape":"ContentRecommendation",
+          "documentation":"<p>The recommendation for the support description.</p>"
+        },
+        "Highlights":{
+          "shape":"ContentRecommendation",
+          "documentation":"<p>The recommendation for the highlights.</p>"
+        },
+        "SearchKeywords":{
+          "shape":"ContentRecommendation",
+          "documentation":"<p>The recommendation for the search keywords.</p>"
+        },
+        "Categories":{
+          "shape":"ContentRecommendation",
+          "documentation":"<p>The recommendation for the categories.</p>"
+        },
+        "AdditionalResources":{
+          "shape":"ContentRecommendation",
+          "documentation":"<p>The recommendation for the additional resources. Each alternative has up to 3 resources.</p>"
+        },
+        "Citations":{
+          "shape":"CitationList",
+          "documentation":"<p>The sources that the recommendations are based on. You can have up to 5 sources. The list is empty if there are none.</p>"
+        }
+      },
+      "documentation":"<p>The content recommendations for a product listing, with one member for each listing field. A member is absent if nothing is recommended for that field.</p>"
+    },
     "PutResourcePolicyRequest":{
       "type":"structure",
       "required":[
@@ -1956,8 +3649,52 @@
     },
     "PutResourcePolicyResponse":{
       "type":"structure",
+      "members":{}
+    },
+    "Rationale":{
+      "type":"string",
+      "max":1000,
+      "min":1
+    },
+    "RecommendationCitation":{
+      "type":"structure",
+      "required":["Url"],
       "members":{
-      }
+        "Url":{
+          "shape":"CitationUrl",
+          "documentation":"<p>The HTTPS URL of the source.</p>"
+        }
+      },
+      "documentation":"<p>A source that the recommendations are based on.</p>"
+    },
+    "RecommendationSeverity":{
+      "type":"string",
+      "enum":[
+        "BLOCKING",
+        "ADVISORY"
+      ]
+    },
+    "RecommendedAction":{
+      "type":"string",
+      "max":1000,
+      "min":1
+    },
+    "RecommendedFeatureId":{
+      "type":"string",
+      "enum":[
+        "REQUEST_PRIVATE_OFFER",
+        "REQUEST_A_DEMO",
+        "PROMOTIONAL_MEDIA",
+        "FREE_TRIAL",
+        "QUICK_LAUNCH"
+      ]
+    },
+    "RecommendedFeatureStatus":{
+      "type":"string",
+      "enum":[
+        "PASS",
+        "FAIL"
+      ]
     },
     "RequestedChangeList":{
       "type":"list",
@@ -2109,9 +3846,43 @@
         "LastModifiedDate":{
           "shape":"ResaleAuthorizationLastModifiedDateFilter",
           "documentation":"<p>Allows filtering on the <code>LastModifiedDate</code> of a ResaleAuthorization.</p>"
+        },
+        "ResellerRole":{
+          "shape":"ResaleAuthorizationResellerRoleFilter",
+          "documentation":"<p>Allows filtering on the <code>ResellerRole</code> of a ResaleAuthorization.</p>"
+        },
+        "SourceAuthorization":{
+          "shape":"ResaleAuthorizationSourceAuthorizationFilter",
+          "documentation":"<p>Allows filtering on the <code>SourceAuthorization</code> of a ResaleAuthorization.</p>"
+        },
+        "IssuerAccountId":{
+          "shape":"ResaleAuthorizationIssuerAccountIdFilter",
+          "documentation":"<p>Allows filtering on the <code>IssuerAccountId</code> of a ResaleAuthorization.</p>"
         }
       },
       "documentation":"<p>Object containing all the filter fields for resale authorization entity. Client can add only one wildcard filter and a maximum of 8 filters in a single <code>ListEntities</code> request.</p>"
+    },
+    "ResaleAuthorizationIssuerAccountIdFilter":{
+      "type":"structure",
+      "members":{
+        "ValueList":{
+          "shape":"ResaleAuthorizationIssuerAccountIdFilterValueList",
+          "documentation":"<p>Allows filtering on the <code>IssuerAccountId</code> of a ResaleAuthorization with list input.</p>"
+        }
+      },
+      "documentation":"<p>Allows filtering on the <code>IssuerAccountId</code> of a ResaleAuthorization.</p>"
+    },
+    "ResaleAuthorizationIssuerAccountIdFilterValueList":{
+      "type":"list",
+      "member":{"shape":"ResaleAuthorizationIssuerAccountIdString"},
+      "max":10,
+      "min":1
+    },
+    "ResaleAuthorizationIssuerAccountIdString":{
+      "type":"string",
+      "max":12,
+      "min":12,
+      "pattern":"^\\d{12}$"
     },
     "ResaleAuthorizationLastModifiedDateFilter":{
       "type":"structure",
@@ -2383,6 +4154,29 @@
       "min":1,
       "pattern":"^(.)+$"
     },
+    "ResaleAuthorizationResellerRoleFilter":{
+      "type":"structure",
+      "members":{
+        "ValueList":{
+          "shape":"ResaleAuthorizationResellerRoleFilterValueList",
+          "documentation":"<p>Allows filtering on the <code>ResellerRole</code> of a ResaleAuthorization with list input.</p>"
+        }
+      },
+      "documentation":"<p>Allows filtering on the <code>ResellerRole</code> of a ResaleAuthorization.</p>"
+    },
+    "ResaleAuthorizationResellerRoleFilterValueList":{
+      "type":"list",
+      "member":{"shape":"ResaleAuthorizationResellerRoleString"},
+      "max":10,
+      "min":1
+    },
+    "ResaleAuthorizationResellerRoleString":{
+      "type":"string",
+      "enum":[
+        "ChannelPartner",
+        "Distributor"
+      ]
+    },
     "ResaleAuthorizationSort":{
       "type":"structure",
       "members":{
@@ -2412,8 +4206,33 @@
         "OfferExtendedStatus",
         "CreatedDate",
         "AvailabilityEndDate",
-        "LastModifiedDate"
+        "LastModifiedDate",
+        "ResellerRole",
+        "SourceAuthorization",
+        "IssuerAccountId"
       ]
+    },
+    "ResaleAuthorizationSourceAuthorizationFilter":{
+      "type":"structure",
+      "members":{
+        "ValueList":{
+          "shape":"ResaleAuthorizationSourceAuthorizationFilterValueList",
+          "documentation":"<p>Allows filtering on the <code>SourceAuthorization</code> of a ResaleAuthorization with list input.</p>"
+        }
+      },
+      "documentation":"<p>Allows filtering on the <code>SourceAuthorization</code> of a ResaleAuthorization.</p>"
+    },
+    "ResaleAuthorizationSourceAuthorizationFilterValueList":{
+      "type":"list",
+      "member":{"shape":"ResaleAuthorizationSourceAuthorizationString"},
+      "max":10,
+      "min":1
+    },
+    "ResaleAuthorizationSourceAuthorizationString":{
+      "type":"string",
+      "max":255,
+      "min":1,
+      "pattern":"^(.)+$"
     },
     "ResaleAuthorizationStatusFilter":{
       "type":"structure",
@@ -2485,6 +4304,18 @@
         "AvailabilityEndDate":{
           "shape":"DateTimeISO8601",
           "documentation":"<p>The availability end date of the ResaleAuthorization.</p>"
+        },
+        "ResellerRole":{
+          "shape":"ResaleAuthorizationResellerRoleString",
+          "documentation":"<p>The reseller role of the ResaleAuthorization.</p>"
+        },
+        "SourceAuthorization":{
+          "shape":"ResaleAuthorizationSourceAuthorizationString",
+          "documentation":"<p>The source authorization of the ResaleAuthorization.</p>"
+        },
+        "IssuerAccountId":{
+          "shape":"ResaleAuthorizationIssuerAccountIdString",
+          "documentation":"<p>The issuer account ID of the ResaleAuthorization.</p>"
         }
       },
       "documentation":"<p>Summarized information about a Resale Authorization.</p>"
@@ -2540,6 +4371,21 @@
       "max":10240,
       "min":1,
       "pattern":"^[\\u0009\\u000A\\u000D\\u0020-\\u00FF]+$"
+    },
+    "ResourceText":{
+      "type":"string",
+      "max":500,
+      "min":1
+    },
+    "ResourceType":{
+      "type":"string",
+      "max":64,
+      "min":1
+    },
+    "ResourceUrl":{
+      "type":"string",
+      "max":2048,
+      "min":1
     },
     "SaaSProductEntityIdFilter":{
       "type":"structure",
@@ -2629,7 +4475,8 @@
         "EntityId",
         "ProductTitle",
         "Visibility",
-        "LastModifiedDate"
+        "LastModifiedDate",
+        "DeliveryOptionTypes"
       ]
     },
     "SaaSProductSummary":{
@@ -2697,6 +4544,16 @@
         "Draft"
       ]
     },
+    "ScopeName":{
+      "type":"string",
+      "max":50,
+      "min":1
+    },
+    "ScopeValue":{
+      "type":"string",
+      "max":1024,
+      "min":1
+    },
     "ServiceQuotaExceededException":{
       "type":"structure",
       "members":{
@@ -2706,6 +4563,45 @@
       "error":{"httpStatusCode":402},
       "exception":true,
       "synthetic":true
+    },
+    "SolutionContentRecommendations":{
+      "type":"structure",
+      "required":["Citations"],
+      "members":{
+        "Title":{
+          "shape":"ContentRecommendation",
+          "documentation":"<p>The recommendation for the external title of the solution.</p>"
+        },
+        "ShortDescription":{
+          "shape":"ContentRecommendation",
+          "documentation":"<p>The recommendation for the value proposition of the solution.</p>"
+        },
+        "LongDescription":{
+          "shape":"ContentRecommendation",
+          "documentation":"<p>The recommendation for the long description of the solution.</p>"
+        },
+        "IntegrationDetails":{
+          "shape":"ContentRecommendation",
+          "documentation":"<p>The recommendation for the integration details of the solution.</p>"
+        },
+        "AdditionalResources":{
+          "shape":"ContentRecommendation",
+          "documentation":"<p>The recommendation for the additional resources. Each alternative has up to 8 resources.</p>"
+        },
+        "UseCases":{
+          "shape":"ContentRecommendation",
+          "documentation":"<p>The recommendation for the use cases of the solution.</p>"
+        },
+        "CaseStudies":{
+          "shape":"ContentRecommendation",
+          "documentation":"<p>The recommendation for the case studies of the solution. Each alternative has up to 20 case studies.</p>"
+        },
+        "Citations":{
+          "shape":"CitationList",
+          "documentation":"<p>The sources that the recommendations are based on. You can have up to 5 sources. The list is empty if there are none.</p>"
+        }
+      },
+      "documentation":"<p>The content recommendations for a solution listing, with one member for each listing field. A member is absent if nothing is recommended for that field.</p>"
     },
     "Sort":{
       "type":"structure",
@@ -2733,6 +4629,50 @@
         "ASCENDING",
         "DESCENDING"
       ]
+    },
+    "StartAssessmentRequest":{
+      "type":"structure",
+      "required":[
+        "Catalog",
+        "FrameworkId",
+        "EntityId"
+      ],
+      "members":{
+        "Catalog":{
+          "shape":"Catalog",
+          "documentation":"<p>The catalog related to the request. Fixed value: <code>AWSMarketplace</code> </p>"
+        },
+        "ClientToken":{
+          "shape":"ClientRequestToken",
+          "documentation":"<p>A unique token to identify the request to ensure idempotency.</p>",
+          "idempotencyToken":true
+        },
+        "FrameworkId":{
+          "shape":"FrameworkId",
+          "documentation":"<p>The unique identifier of the framework that defines the controls to run.</p>"
+        },
+        "EntityId":{
+          "shape":"ResourceId",
+          "documentation":"<p>The unique ID of the product entity to assess.</p>"
+        },
+        "Controls":{
+          "shape":"ControlInputList",
+          "documentation":"<p>The controls to provide input for. Every control in the framework is included in the assessment, and a control that you don't specify gets no input. You can specify 1–100 controls.</p>"
+        },
+        "Tags":{
+          "shape":"TagMap",
+          "documentation":"<p>A map of tags to apply to the assessment when you create it. Each tag is a key-value pair. You can specify 1–200 tags.</p>"
+        }
+      }
+    },
+    "StartAssessmentResponse":{
+      "type":"structure",
+      "members":{
+        "AssessmentId":{
+          "shape":"AssessmentIdentifier",
+          "documentation":"<p>The unique ID of the assessment that was started.</p>"
+        }
+      }
     },
     "StartChangeSetRequest":{
       "type":"structure",
@@ -2781,6 +4721,329 @@
         }
       }
     },
+    "SubsidiaryAuthorizationCreatedDateFilter":{
+      "type":"structure",
+      "members":{
+        "DateRange":{
+          "shape":"SubsidiaryAuthorizationCreatedDateFilterDateRange",
+          "documentation":"<p>A date range to filter by. The operation returns subsidiary authorizations with creation dates that fall within this range.</p>"
+        }
+      },
+      "documentation":"<p>The filter for the date a subsidiary authorization was created.</p>"
+    },
+    "SubsidiaryAuthorizationCreatedDateFilterDateRange":{
+      "type":"structure",
+      "members":{
+        "AfterValue":{
+          "shape":"DateTimeISO8601",
+          "documentation":"<p>The start date (inclusive) of the date range. The operation returns subsidiary authorizations created on or after this date.</p>"
+        },
+        "BeforeValue":{
+          "shape":"DateTimeISO8601",
+          "documentation":"<p>The end date (inclusive) of the date range. The operation returns subsidiary authorizations created on or before this date.</p>"
+        }
+      },
+      "documentation":"<p>A date range for filtering subsidiary authorizations by creation date.</p>"
+    },
+    "SubsidiaryAuthorizationEntityIdFilter":{
+      "type":"structure",
+      "members":{
+        "ValueList":{
+          "shape":"SubsidiaryAuthorizationEntityIdFilterValueList",
+          "documentation":"<p>A list of entity IDs to filter by. The operation returns subsidiary authorizations with an entity ID that matches any value in this list. You can include up to 10 entity IDs in this list.</p>"
+        }
+      },
+      "documentation":"<p>The filter for subsidiary authorization entity IDs. Each ID begins with <code>subauthz-</code> followed by 13 alphanumeric characters.</p>"
+    },
+    "SubsidiaryAuthorizationEntityIdFilterValueList":{
+      "type":"list",
+      "member":{"shape":"SubsidiaryAuthorizationEntityIdString"},
+      "max":10,
+      "min":1
+    },
+    "SubsidiaryAuthorizationEntityIdString":{
+      "type":"string",
+      "max":255,
+      "min":1,
+      "pattern":"^[a-zA-Z0-9][.a-zA-Z0-9/-]+[a-zA-Z0-9]$"
+    },
+    "SubsidiaryAuthorizationFilters":{
+      "type":"structure",
+      "members":{
+        "EntityId":{
+          "shape":"SubsidiaryAuthorizationEntityIdFilter",
+          "documentation":"<p>A filter that matches subsidiary authorizations by entity ID.</p>"
+        },
+        "Status":{
+          "shape":"SubsidiaryAuthorizationStatusFilter",
+          "documentation":"<p>A filter that matches subsidiary authorizations by status.</p>"
+        },
+        "ResourceId":{
+          "shape":"SubsidiaryAuthorizationResourceIdFilter",
+          "documentation":"<p>A filter that matches subsidiary authorizations by the ID of the authorized resource.</p>"
+        },
+        "ResourceName":{
+          "shape":"SubsidiaryAuthorizationResourceNameFilter",
+          "documentation":"<p>A filter that matches subsidiary authorizations by the name of the authorized resource.</p>"
+        },
+        "Name":{
+          "shape":"SubsidiaryAuthorizationNameFilter",
+          "documentation":"<p>A filter that matches subsidiary authorizations by name.</p>"
+        },
+        "SubsidiaryAccountId":{
+          "shape":"SubsidiaryAuthorizationSubsidiaryAccountIdFilter",
+          "documentation":"<p>A filter that matches subsidiary authorizations by the AWS account ID of the subsidiary account.</p>"
+        },
+        "CreatedDate":{
+          "shape":"SubsidiaryAuthorizationCreatedDateFilter",
+          "documentation":"<p>A filter that matches subsidiary authorizations by creation date.</p>"
+        },
+        "LastModifiedDate":{
+          "shape":"SubsidiaryAuthorizationLastModifiedDateFilter",
+          "documentation":"<p>A filter that matches subsidiary authorizations by last modified date.</p>"
+        }
+      },
+      "documentation":"<p>The filters that you can use with the <code>ListEntities</code> operation to filter subsidiary authorizations. You can filter by <code>EntityId</code>, <code>Status</code>, <code>ResourceId</code>, <code>ResourceName</code>, <code>Name</code>, <code>SubsidiaryAccountId</code>, <code>CreatedDate</code>, and <code>LastModifiedDate</code>. You can add only one wildcard filter in a single <code>ListEntities</code> request.</p>"
+    },
+    "SubsidiaryAuthorizationLastModifiedDateFilter":{
+      "type":"structure",
+      "members":{
+        "DateRange":{
+          "shape":"SubsidiaryAuthorizationLastModifiedDateFilterDateRange",
+          "documentation":"<p>A date range to filter by. The operation returns subsidiary authorizations with last modified dates that fall within this range.</p>"
+        }
+      },
+      "documentation":"<p>The filter for the date a subsidiary authorization was last modified.</p>"
+    },
+    "SubsidiaryAuthorizationLastModifiedDateFilterDateRange":{
+      "type":"structure",
+      "members":{
+        "AfterValue":{
+          "shape":"DateTimeISO8601",
+          "documentation":"<p>The start date (inclusive) of the date range. The operation returns subsidiary authorizations last modified on or after this date.</p>"
+        },
+        "BeforeValue":{
+          "shape":"DateTimeISO8601",
+          "documentation":"<p>The end date (inclusive) of the date range. The operation returns subsidiary authorizations last modified on or before this date.</p>"
+        }
+      },
+      "documentation":"<p>A date range for filtering subsidiary authorizations by last modified date.</p>"
+    },
+    "SubsidiaryAuthorizationNameFilter":{
+      "type":"structure",
+      "members":{
+        "ValueList":{
+          "shape":"SubsidiaryAuthorizationNameFilterValueList",
+          "documentation":"<p>A list of names to filter by. The operation returns subsidiary authorizations with a name that matches any value in this list. You can include up to 10 names in this list.</p>"
+        },
+        "WildCardValue":{
+          "shape":"SubsidiaryAuthorizationNameFilterWildcard",
+          "documentation":"<p>A partial name to filter by. The operation returns subsidiary authorizations whose name contains this value. The value must be at least 3 characters.</p>"
+        }
+      },
+      "documentation":"<p>The filter for subsidiary authorization names.</p>"
+    },
+    "SubsidiaryAuthorizationNameFilterValueList":{
+      "type":"list",
+      "member":{"shape":"SubsidiaryAuthorizationNameString"},
+      "max":10,
+      "min":1
+    },
+    "SubsidiaryAuthorizationNameFilterWildcard":{
+      "type":"string",
+      "max":255,
+      "min":3,
+      "pattern":"^(.)+$"
+    },
+    "SubsidiaryAuthorizationNameString":{
+      "type":"string",
+      "max":255,
+      "min":1,
+      "pattern":"^(.)+$"
+    },
+    "SubsidiaryAuthorizationResourceIdFilter":{
+      "type":"structure",
+      "members":{
+        "ValueList":{
+          "shape":"SubsidiaryAuthorizationResourceIdFilterValueList",
+          "documentation":"<p>A list of resource IDs to filter by. The operation returns subsidiary authorizations for resources with an ID that matches any value in this list. You can include up to 10 resource IDs in this list.</p>"
+        }
+      },
+      "documentation":"<p>The filter for the IDs of resources that subsidiary authorizations apply to.</p>"
+    },
+    "SubsidiaryAuthorizationResourceIdFilterValueList":{
+      "type":"list",
+      "member":{"shape":"SubsidiaryAuthorizationResourceIdString"},
+      "max":10,
+      "min":1
+    },
+    "SubsidiaryAuthorizationResourceIdString":{
+      "type":"string",
+      "max":255,
+      "min":1,
+      "pattern":"^(.)+$"
+    },
+    "SubsidiaryAuthorizationResourceNameFilter":{
+      "type":"structure",
+      "members":{
+        "ValueList":{
+          "shape":"SubsidiaryAuthorizationResourceNameFilterValueList",
+          "documentation":"<p>A list of resource names to filter by. The operation returns subsidiary authorizations for resources with a name that matches any value in this list. You can include up to 10 resource names in this list.</p>"
+        },
+        "WildCardValue":{
+          "shape":"SubsidiaryAuthorizationResourceNameFilterWildcard",
+          "documentation":"<p>A partial resource name to filter by. The operation returns subsidiary authorizations for resources whose name contains this value. The value must be at least 3 characters.</p>"
+        }
+      },
+      "documentation":"<p>The filter for the names of resources that subsidiary authorizations apply to.</p>"
+    },
+    "SubsidiaryAuthorizationResourceNameFilterValueList":{
+      "type":"list",
+      "member":{"shape":"SubsidiaryAuthorizationResourceNameString"},
+      "max":10,
+      "min":1
+    },
+    "SubsidiaryAuthorizationResourceNameFilterWildcard":{
+      "type":"string",
+      "max":255,
+      "min":3,
+      "pattern":"^(.)+$"
+    },
+    "SubsidiaryAuthorizationResourceNameString":{
+      "type":"string",
+      "max":255,
+      "min":1,
+      "pattern":"^(.)+$"
+    },
+    "SubsidiaryAuthorizationSort":{
+      "type":"structure",
+      "members":{
+        "SortBy":{
+          "shape":"SubsidiaryAuthorizationSortBy",
+          "documentation":"<p>The field to sort subsidiary authorizations by. Valid values are <code>EntityId</code>, <code>Status</code>, <code>ResourceId</code>, <code>SubsidiaryAccountId</code>, <code>CreatedDate</code>, and <code>LastModifiedDate</code>.</p>"
+        },
+        "SortOrder":{
+          "shape":"SortOrder",
+          "documentation":"<p>The sorting order. Can be <code>ASCENDING</code> or <code>DESCENDING</code>. The default value is <code>DESCENDING</code>.</p>"
+        }
+      },
+      "documentation":"<p>Specifies the field to sort subsidiary authorizations by and the order (ascending or descending) to apply.</p>"
+    },
+    "SubsidiaryAuthorizationSortBy":{
+      "type":"string",
+      "enum":[
+        "EntityId",
+        "Status",
+        "ResourceId",
+        "SubsidiaryAccountId",
+        "CreatedDate",
+        "LastModifiedDate"
+      ]
+    },
+    "SubsidiaryAuthorizationStatusFilter":{
+      "type":"structure",
+      "members":{
+        "ValueList":{
+          "shape":"SubsidiaryAuthorizationStatusFilterValueList",
+          "documentation":"<p>A list of statuses to filter by. The operation returns subsidiary authorizations with a status that matches a value in this list. Valid values are:</p> <ul> <li> <p> <code>Draft</code> - The subsidiary authorization was created but not yet released. The subsidiary account can't see it.</p> </li> <li> <p> <code>Active</code> - The subsidiary account can use the subsidiary authorization to create offers for the authorized product.</p> </li> <li> <p> <code>Restricted</code> - The subsidiary authorization was discarded while in <code>Draft</code> or revoked while <code>Active</code>. It can't be used to create new offers. This status is final.</p> </li> </ul>"
+        }
+      },
+      "documentation":"<p>The filter for subsidiary authorization statuses.</p>"
+    },
+    "SubsidiaryAuthorizationStatusFilterValueList":{
+      "type":"list",
+      "member":{"shape":"SubsidiaryAuthorizationStatusString"},
+      "max":10,
+      "min":1
+    },
+    "SubsidiaryAuthorizationStatusString":{
+      "type":"string",
+      "enum":[
+        "Draft",
+        "Active",
+        "Restricted"
+      ],
+      "max":64,
+      "min":1
+    },
+    "SubsidiaryAuthorizationSubsidiaryAccountIdFilter":{
+      "type":"structure",
+      "members":{
+        "ValueList":{
+          "shape":"SubsidiaryAuthorizationSubsidiaryAccountIdFilterValueList",
+          "documentation":"<p>A list of AWS account IDs to filter by. The operation returns subsidiary authorizations whose subsidiary account ID matches any value in this list. You can include up to 10 account IDs in this list.</p>"
+        }
+      },
+      "documentation":"<p>The filter for the AWS account IDs of subsidiary accounts.</p>"
+    },
+    "SubsidiaryAuthorizationSubsidiaryAccountIdFilterValueList":{
+      "type":"list",
+      "member":{"shape":"SubsidiaryAuthorizationSubsidiaryAccountIdString"},
+      "max":10,
+      "min":1
+    },
+    "SubsidiaryAuthorizationSubsidiaryAccountIdString":{
+      "type":"string",
+      "max":12,
+      "min":12,
+      "pattern":"^[0-9]{12}$"
+    },
+    "SubsidiaryAuthorizationSummary":{
+      "type":"structure",
+      "members":{
+        "Name":{
+          "shape":"SubsidiaryAuthorizationSummaryNameString",
+          "documentation":"<p>The name of the subsidiary authorization.</p>"
+        },
+        "Status":{
+          "shape":"SubsidiaryAuthorizationSummaryStatusString",
+          "documentation":"<p>The status of the subsidiary authorization. Valid values are:</p> <ul> <li> <p> <code>Draft</code> - The subsidiary authorization was created but not yet released. The subsidiary account can't see it.</p> </li> <li> <p> <code>Active</code> - The subsidiary account can use the subsidiary authorization to create offers for the authorized product.</p> </li> <li> <p> <code>Restricted</code> - The subsidiary authorization was discarded while in <code>Draft</code> or revoked while <code>Active</code>. It can't be used to create new offers. This status is final.</p> </li> </ul>"
+        },
+        "ResourceId":{
+          "shape":"SubsidiaryAuthorizationSummaryResourceIdString",
+          "documentation":"<p>The ID of the resource that the subsidiary authorization applies to. Currently, this is always a product ID, such as <code>prod-example123</code>.</p>"
+        },
+        "ResourceName":{
+          "shape":"SubsidiaryAuthorizationSummaryResourceNameString",
+          "documentation":"<p>The name of the resource that the subsidiary authorization applies to. Currently, this is always a product name.</p>"
+        },
+        "SubsidiaryAccountId":{
+          "shape":"SubsidiaryAuthorizationSummarySubsidiaryAccountIdString",
+          "documentation":"<p>The 12-digit AWS account ID of the subsidiary account.</p>"
+        },
+        "CreatedDate":{
+          "shape":"DateTimeISO8601",
+          "documentation":"<p>The date the subsidiary authorization was created.</p>"
+        }
+      },
+      "documentation":"<p>An object that contains summary information about a subsidiary authorization, including its name, status, authorized resource, subsidiary account, and creation date. A subsidiary authorization lets a seller authorize one of its subsidiary accounts to create offers for one of its products.</p>"
+    },
+    "SubsidiaryAuthorizationSummaryNameString":{
+      "type":"string",
+      "max":255,
+      "min":1
+    },
+    "SubsidiaryAuthorizationSummaryResourceIdString":{
+      "type":"string",
+      "max":255,
+      "min":1
+    },
+    "SubsidiaryAuthorizationSummaryResourceNameString":{
+      "type":"string",
+      "max":255,
+      "min":1
+    },
+    "SubsidiaryAuthorizationSummaryStatusString":{
+      "type":"string",
+      "max":64,
+      "min":1
+    },
+    "SubsidiaryAuthorizationSummarySubsidiaryAccountIdString":{
+      "type":"string",
+      "max":12,
+      "min":12,
+      "pattern":"^[0-9]{12}$"
+    },
     "Tag":{
       "type":"structure",
       "required":[
@@ -2817,6 +5080,13 @@
       "max":200,
       "min":1
     },
+    "TagMap":{
+      "type":"map",
+      "key":{"shape":"TagKey"},
+      "value":{"shape":"TagValue"},
+      "max":200,
+      "min":1
+    },
     "TagResourceRequest":{
       "type":"structure",
       "required":[
@@ -2836,14 +5106,61 @@
     },
     "TagResourceResponse":{
       "type":"structure",
-      "members":{
-      }
+      "members":{}
     },
     "TagValue":{
       "type":"string",
       "max":256,
       "min":0,
       "pattern":"^([\\p{L}\\p{Z}\\p{N}_.:/=+\\-@]*)$"
+    },
+    "TextAlternative":{
+      "type":"structure",
+      "required":[
+        "Value",
+        "Rationale"
+      ],
+      "members":{
+        "Value":{
+          "shape":"FieldText",
+          "documentation":"<p>The proposed text. The limit of the field itself, such as 255 characters for a title, applies.</p>"
+        },
+        "Rationale":{
+          "shape":"Rationale",
+          "documentation":"<p>Why this alternative is recommended.</p>"
+        }
+      },
+      "documentation":"<p>A proposed text value for a listing field.</p>"
+    },
+    "TextAlternativeList":{
+      "type":"list",
+      "member":{"shape":"TextAlternative"},
+      "max":3,
+      "min":0
+    },
+    "TextListAlternative":{
+      "type":"structure",
+      "required":[
+        "Value",
+        "Rationale"
+      ],
+      "members":{
+        "Value":{
+          "shape":"FieldTextList",
+          "documentation":"<p>The proposed list of text values. The list has 1–15 items.</p>"
+        },
+        "Rationale":{
+          "shape":"Rationale",
+          "documentation":"<p>Why this alternative is recommended.</p>"
+        }
+      },
+      "documentation":"<p>A proposed list of text values for a listing field.</p>"
+    },
+    "TextListAlternativeList":{
+      "type":"list",
+      "member":{"shape":"TextListAlternative"},
+      "max":3,
+      "min":0
     },
     "ThrottlingException":{
       "type":"structure",
@@ -2874,24 +5191,134 @@
     },
     "UntagResourceResponse":{
       "type":"structure",
+      "members":{}
+    },
+    "UseCaseDetails":{
+      "type":"string",
+      "max":500,
+      "min":1
+    },
+    "UseCaseId":{
+      "type":"string",
+      "max":100,
+      "min":1
+    },
+    "UseCaseList":{
+      "type":"list",
+      "member":{"shape":"ListingUseCase"},
+      "max":5,
+      "min":1
+    },
+    "UseCaseRank":{
+      "type":"integer",
+      "box":true,
+      "max":5,
+      "min":1
+    },
+    "UseCaseTaxonomyValue":{
+      "type":"string",
+      "max":100,
+      "min":1
+    },
+    "UseCasesAlternative":{
+      "type":"structure",
+      "required":[
+        "Value",
+        "Rationale"
+      ],
       "members":{
-      }
+        "Value":{
+          "shape":"UseCaseList",
+          "documentation":"<p>The proposed use cases, in ranked order.</p>"
+        },
+        "Rationale":{
+          "shape":"Rationale",
+          "documentation":"<p>Why this alternative is recommended.</p>"
+        }
+      },
+      "documentation":"<p>A proposed set of use cases for a solution.</p>"
+    },
+    "UseCasesAlternativeList":{
+      "type":"list",
+      "member":{"shape":"UseCasesAlternative"},
+      "max":3,
+      "min":0
     },
     "ValidationException":{
       "type":"structure",
       "members":{
-        "Message":{"shape":"ExceptionMessageContent"}
+        "Message":{"shape":"ExceptionMessageContent"},
+        "ValidationExceptionFieldList":{
+          "shape":"ValidationExceptionFieldList",
+          "documentation":"<p>A list of detailed entries describing the request fields that failed validation. Present when the failure can be attributed to one or more specific fields.</p>"
+        }
       },
       "documentation":"<p>An error occurred during validation.</p> <p>HTTP status code: 422</p>",
       "error":{"httpStatusCode":422},
       "exception":true,
       "synthetic":true
     },
+    "ValidationExceptionField":{
+      "type":"structure",
+      "members":{
+        "Reason":{
+          "shape":"ValidationExceptionReason",
+          "documentation":"<p>The reason the field failed validation.</p>"
+        },
+        "EntityType":{
+          "shape":"EntityType",
+          "documentation":"<p>The entity type the failing field applies to, if the field is on a specific entity. For example, <code>AmiProduct@1.0</code>.</p>"
+        },
+        "EntityId":{
+          "shape":"EntityId",
+          "documentation":"<p>The entity identifier the failing field applies to, if the field is on a specific entity.</p>"
+        },
+        "ChangeType":{
+          "shape":"ChangeType",
+          "documentation":"<p>The change type the failing field applies to, if the field is part of a change request. For example, <code>AddDeliveryOptions</code>.</p>"
+        },
+        "Field":{
+          "shape":"FieldName",
+          "documentation":"<p>The name of the request field that failed validation, expressed as a JSON path (for example, <code>Details.DeliveryOptions[0].Type</code>).</p>"
+        },
+        "Message":{
+          "shape":"ExceptionMessageContent",
+          "documentation":"<p>A human-readable message describing why the field failed validation.</p>"
+        }
+      },
+      "documentation":"<p>Detailed information about a single request field that failed validation, including the field's location, the reason it failed, and a human-readable message.</p>"
+    },
+    "ValidationExceptionFieldList":{
+      "type":"list",
+      "member":{"shape":"ValidationExceptionField"}
+    },
+    "ValidationExceptionReason":{
+      "type":"string",
+      "enum":[
+        "UnknownOperation",
+        "CannotParse",
+        "FieldValidationFailed",
+        "Other"
+      ]
+    },
     "ValueList":{
       "type":"list",
       "member":{"shape":"FilterValueContent"},
       "max":10,
       "min":1
+    },
+    "VerificationSource":{
+      "type":"string",
+      "enum":[
+        "AWS_VERIFIED",
+        "SELF_ATTESTED"
+      ]
+    },
+    "VersionedFrameworkId":{
+      "type":"string",
+      "max":255,
+      "min":1,
+      "pattern":"^[\\w\\-@.]+$"
     },
     "VisibilityValue":{
       "type":"string",
@@ -2900,5 +5327,5 @@
       "pattern":"^[a-zA-Z]+$"
     }
   },
-  "documentation":"<p>Catalog API actions allow you to manage your entities through list, describe, and update capabilities. An entity can be a product or an offer on AWS Marketplace. </p> <p>You can automate your entity update process by integrating the AWS Marketplace Catalog API with your AWS Marketplace product build or deployment pipelines. You can also create your own applications on top of the Catalog API to manage your products on AWS Marketplace.</p>"
+  "documentation":"<p>Catalog API actions allow you to manage your entities through list, describe, and update capabilities. An <i>entity</i> can be a product or an offer on AWS Marketplace. </p> <p>You can automate your entity update process by integrating the AWS Marketplace Catalog API with your AWS Marketplace product build or deployment pipelines. You can also create your own applications on top of the Catalog API to manage your products on AWS Marketplace.</p>"
 }

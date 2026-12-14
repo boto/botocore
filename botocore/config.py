@@ -41,7 +41,7 @@ class Config:
     :type user_agent_appid: str
     :param user_agent_appid: A value that gets included in the User-Agent
         string in the format "app/<user_agent_appid>". Allowed characters are
-        ASCII alphanumerics and ``!$%&'*+-.^_`|~``. All other characters will
+        ASCII alphanumerics and ``!#$%&'*+-.^_`|~``. All other characters will
         be replaced by a ``-``.
 
     :type connect_timeout: float or int
@@ -102,8 +102,10 @@ class Config:
           be virtual.
 
         * ``payload_signing_enabled`` -- Refers to whether or not to SHA256
-          sign sigv4 payloads. By default, this is disabled for streaming
-          uploads (UploadPart and PutObject).
+          sign SigV4 payloads. For operations that support request checksums,
+          this only applies when ``request_checksum_calculation`` is set to
+          ``when_required``. Otherwise, this is disabled for
+          streaming uploads (UploadPart and PutObject) by default.
 
         * ``addressing_style`` -- Refers to the style in which to address
           s3 endpoints. Values must be a string that equals one of:
@@ -131,6 +133,12 @@ class Config:
             configured to use the us-east-1 region. This is the default if
             the configuration option is not specified.
 
+        * ``s3_disable_express_session_auth`` -- Refers to whether to use S3
+          Express session authentication. The value must be a boolean. If True, the
+          client will NOT use S3 Express session authentication.
+
+          Defaults to None.
+
 
     :type retries: dict
     :param retries: A dictionary for configuration related to retry behavior.
@@ -150,15 +158,18 @@ class Config:
           being retried at most two times after the initial request. Setting
           this value to 0 will result in no retries ever being attempted after
           the initial request. If not provided, the number of retries will
-          default to the value specified in the service model, which is
-          typically four retries.
+          default to two retries in the ``standard`` and ``adaptive`` retry
+          modes (three for Amazon DynamoDB and Amazon DynamoDB Streams), and
+          to the value specified in the service model in the ``legacy`` retry
+          mode, which is typically four retries.
         * ``mode`` -- A string representing the type of retry mode botocore
           should use.  Valid values are:
 
           * ``legacy`` - The pre-existing retry behavior.
 
-          * ``standard`` - The standardized set of retry rules. This will also
-            default to 3 max attempts unless overridden.
+          * ``standard`` - The standardized set of retry rules. This is the
+            default mode. This will also default to 3 max attempts (4 for
+            Amazon DynamoDB and Amazon DynamoDB Streams) unless overridden.
 
           * ``adaptive`` - Retries with additional client side throttling.
 
@@ -176,11 +187,14 @@ class Config:
     :type inject_host_prefix: bool
     :param inject_host_prefix: Whether host prefix injection should occur.
 
-        Defaults to True.
+        Defaults to None.
 
+        The default of None is equivalent to setting to True, which enables
+        the injection of operation parameters into the prefix of the hostname.
         Setting this to False disables the injection of operation parameters
-        into the prefix of the hostname. This is useful for clients providing
-        custom endpoints that should not have their host prefix modified.
+        into the prefix of the hostname. Setting this to False is useful for
+        clients providing custom endpoints that should not have their host
+        prefix modified.
 
     :type use_dualstack_endpoint: bool
     :param use_dualstack_endpoint: Setting to True enables dualstack
@@ -266,6 +280,25 @@ class Config:
           supported and the ``requestValidationModeMember`` member is set to ``ENABLED``.
 
         Defaults to None.
+
+    :type account_id_endpoint_mode: str
+    :param account_id_endpoint_mode: The value used to determine the client's
+        behavior for account ID based endpoint routing. Valid values are:
+
+        * ``preferred`` - The endpoint should include account ID if available.
+        * ``disabled`` - A resolved endpoint does not include account ID.
+        * ``required`` - The endpoint must include account ID. If the account ID
+          isn't available, an exception will be raised.
+
+        If a value is not provided, the client will default to ``preferred``.
+
+        Defaults to None.
+
+    :type auth_scheme_preference: str
+    :param auth_scheme_preference: A comma-delimited string of case-sensitive
+        auth scheme names used to determine the client's auth scheme preference.
+
+        Defaults to None.
     """
 
     OPTION_DEFAULTS = OrderedDict(
@@ -282,9 +315,10 @@ class Config:
             ('proxies', None),
             ('proxies_config', None),
             ('s3', None),
+            ('s3_disable_express_session_auth', None),
             ('retries', None),
             ('client_cert', None),
-            ('inject_host_prefix', True),
+            ('inject_host_prefix', None),
             ('endpoint_discovery_enabled', None),
             ('use_dualstack_endpoint', None),
             ('use_fips_endpoint', None),
@@ -297,6 +331,8 @@ class Config:
             ('sigv4a_signing_region_set', None),
             ('request_checksum_calculation', None),
             ('response_checksum_validation', None),
+            ('account_id_endpoint_mode', None),
+            ('auth_scheme_preference', None),
         ]
     )
 
@@ -304,10 +340,35 @@ class Config:
         'connect_timeout': None,
     }
 
+    # The original default value of the inject_host_prefix parameter was True.
+    # This prevented the ability to override the value from other locations in
+    # the parameter provider chain, like env vars or the shared configuration
+    # file. TO accomplish this, we need to disambiguate when the value was set
+    # by the user or not. This overrides the parameter with a property so the
+    # default value of inject_host_prefix is still True if it is not set by the
+    # user.
+    @property
+    def inject_host_prefix(self):
+        if self._inject_host_prefix == "UNSET":
+            return True
+
+        return self._inject_host_prefix
+
+    # Override the setter for the case where the user does supply a value;
+    # _inject_host_prefix will no longer be "UNSET".
+    @inject_host_prefix.setter
+    def inject_host_prefix(self, value):
+        self._inject_host_prefix = value
+
     def __init__(self, *args, **kwargs):
         self._user_provided_options = self._record_user_provided_options(
             args, kwargs
         )
+
+        # By default, we use a value that indicates the user did not
+        # set it. This value MUST persist on the Config object to be used
+        # elsewhere.
+        self._inject_host_prefix = 'UNSET'
 
         # Merge the user_provided options onto the default options
         config_vars = copy.copy(self.OPTION_DEFAULTS)
@@ -316,10 +377,20 @@ class Config:
         )
         if defaults_mode != 'legacy':
             config_vars.update(self.NON_LEGACY_OPTION_DEFAULTS)
+
         config_vars.update(self._user_provided_options)
 
         # Set the attributes based on the config_vars
         for key, value in config_vars.items():
+            # Default values for the Config object are set here. We don't want
+            # to use `setattr` in the case where the user already supplied a
+            # value.
+            if (
+                key == 'inject_host_prefix'
+                and 'inject_host_prefix'
+                not in self._user_provided_options.keys()
+            ):
+                continue
             setattr(self, key, value)
 
         # Validate the s3 options

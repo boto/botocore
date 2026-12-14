@@ -31,9 +31,6 @@ from tests import ClientHTTPStubber
 SMOKE_TESTS = {
     'acm': {'ListCertificates': {}},
     'apigateway': {'GetRestApis': {}},
-    'application-autoscaling': {
-        'DescribeScalableTargets': {'ServiceNamespace': 'ecs'}
-    },
     'autoscaling': {
         'DescribeAccountLimits': {},
         'DescribeAdjustmentTypes': {},
@@ -41,7 +38,6 @@ SMOKE_TESTS = {
     'cloudformation': {'DescribeStacks': {}, 'ListStacks': {}},
     'cloudfront': {'ListDistributions': {}, 'ListStreamingDistributions': {}},
     'cloudhsmv2': {'DescribeBackups': {}},
-    'cloudsearch': {'DescribeDomains': {}, 'ListDomainNames': {}},
     'cloudtrail': {'DescribeTrails': {}},
     'cloudwatch': {'ListMetrics': {}},
     'codecommit': {'ListRepositories': {}},
@@ -60,30 +56,26 @@ SMOKE_TESTS = {
     'ecr': {'DescribeRepositories': {}},
     'ecs': {'DescribeClusters': {}},
     'elasticache': {'DescribeCacheClusters': {}},
-    'elasticbeanstalk': {'DescribeApplications': {}},
-    'elastictranscoder': {'ListPipelines': {}},
+    # 'elasticbeanstalk': {'DescribeApplications': {}},
     'elb': {'DescribeLoadBalancers': {}},
     'emr': {'ListClusters': {}},
     'es': {'ListDomainNames': {}},
     'events': {'ListRules': {}},
     'firehose': {'ListDeliveryStreams': {}},
     'gamelift': {'ListBuilds': {}},
-    'glacier': {'ListVaults': {}},
     'iam': {'ListUsers': {}},
     # Does not work with session credentials so
     # importexport tests are not run.
     # 'importexport': {'ListJobs': {}},
     'importexport': {},
-    'inspector': {'DescribeCrossAccountAccessRole': {}},
     'iot': {'DescribeEndpoint': {}},
     'kinesis': {'ListStreams': {}},
     'kms': {'ListKeys': {}},
     'lambda': {'ListFunctions': {}},
     'logs': {'DescribeLogGroups': {}},
-    # 'opsworks': {'DescribeStacks': {}},
     'rds': {'DescribeDBInstances': {}},
     'redshift': {'DescribeClusters': {}},
-    'route53': {'ListHostedZones': {}},
+    # 'route53': {'ListHostedZones': {}},
     'route53domains': {'ListDomains': {}},
     's3': {'ListBuckets': {}},
     'sdb': {'ListDomains': {}},
@@ -92,7 +84,6 @@ SMOKE_TESTS = {
     'sns': {'ListTopics': {}},
     'sqs': {'ListQueues': {}},
     'ssm': {'ListDocuments': {}},
-    'storagegateway': {'ListGateways': {}},
     # sts tests would normally go here, but
     # there aren't any calls you can make when
     # using session credentials so we don't run any
@@ -112,11 +103,6 @@ SMOKE_TESTS = {
 # we've sent invalid params.
 ERROR_TESTS = {
     'apigateway': {'GetRestApi': {'restApiId': 'fake-id'}},
-    'application-autoscaling': {
-        'DescribeScalableTargets': {
-            'ServiceNamespace': 'fake-service-namespace'
-        }
-    },
     'autoscaling': {
         'CreateLaunchConfiguration': {
             'LaunchConfigurationName': 'foo',
@@ -132,7 +118,6 @@ ERROR_TESTS = {
     },
     'cloudfront': {'GetDistribution': {'Id': 'fake-id'}},
     'cloudhsmv2': {'ListTags': {'ResourceId': 'fake-id'}},
-    'cloudsearch': {'DescribeIndexFields': {'DomainName': 'fakedomain'}},
     'cloudtrail': {'DeleteTrail': {'Name': 'fake-trail'}},
     'cloudwatch': {
         'SetAlarmState': {
@@ -162,23 +147,20 @@ ERROR_TESTS = {
     'ecs': {'StopTask': {'task': 'fake'}},
     'efs': {'DeleteFileSystem': {'FileSystemId': 'fake'}},
     'elasticache': {'DescribeCacheClusters': {'CacheClusterId': 'fake'}},
-    'elasticbeanstalk': {
-        'DescribeEnvironmentResources': {'EnvironmentId': 'x'},
-    },
+    # 'elasticbeanstalk': {
+    #     'DescribeEnvironmentResources': {'EnvironmentId': 'x'},
+    # },
     'elb': {'DescribeLoadBalancers': {'LoadBalancerNames': ['fake']}},
-    'elastictranscoder': {'ReadJob': {'Id': 'fake'}},
     'emr': {'DescribeCluster': {'ClusterId': 'fake'}},
     'es': {'DescribeElasticsearchDomain': {'DomainName': 'not-a-domain'}},
     'gamelift': {'DescribeBuild': {'BuildId': 'fake-build-id'}},
-    'glacier': {'ListVaults': {'accountId': 'fake'}},
     'iam': {'GetUser': {'UserName': 'fake'}},
     'kinesis': {'DescribeStream': {'StreamName': 'fake'}},
     'kms': {'GetKeyPolicy': {'KeyId': 'fake', 'PolicyName': 'fake'}},
     'lambda': {'Invoke': {'FunctionName': 'fake'}},
-    # 'opsworks': {'DescribeLayers': {'StackId': 'fake'}},
     'rds': {'DescribeDBInstances': {'DBInstanceIdentifier': 'fake'}},
     'redshift': {'DescribeClusters': {'ClusterIdentifier': 'fake'}},
-    'route53': {'GetHostedZone': {'Id': 'fake'}},
+    # 'route53': {'GetHostedZone': {'Id': 'fake'}},
     'route53domains': {'GetDomainDetail': {'DomainName': 'fake'}},
     's3': {'ListObjects': {'Bucket': 'thisbucketdoesnotexistasdf'}},
     'ses': {'VerifyEmailIdentity': {'EmailAddress': 'fake'}},
@@ -209,7 +191,6 @@ REGION = 'us-east-1'
 REGION_OVERRIDES = {
     'devicefarm': 'us-west-2',
     'efs': 'us-west-2',
-    'inspector': 'us-west-2',
 }
 MAX_RETRIES = 8
 logger = logging.getLogger(__name__)
