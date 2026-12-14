@@ -2,6 +2,35 @@
 CHANGELOG
 =========
 
+1.45.0
+======
+
+* api-change:``ce``: Adds the SERVICE dimension and product attributes to Cost Category rules, for categorizing costs by service name and by Amazon Bedrock model, provider, inference type, and feature.
+* api-change:``continuum``: Adds support for Continuum for penetration testing in the Continuum SDK
+* api-change:``deadline``: Adds support for multi-Region fleets. Service-managed fleets can launch workers in additional AWS Regions when Amazon EC2 capacity is unavailable, queues can store job attachments in those Regions, and usage statistics can be grouped by Region.
+* api-change:``detective``: Documentation update release for AWS service
+* api-change:``dsql``: Update the documentation of the point-in-time recover feature.
+* api-change:``eks``: Adds the PlatformVersionUpdate update type and the PreviousPlatformVersion update parameter to the Amazon EKS ListUpdates and DescribeUpdate APIs.
+* api-change:``inspector-scan``: Adds optional scanDuplicates, truncated, and useVendorAdvisories parameters to the ScanSbom request.
+* api-change:``ivschat``: Documentation update release for AWS service
+* api-change:``kinesisanalyticsv2``: Documentation update release for AWS service
+* api-change:``license-manager``: Documentation update release for AWS service
+* api-change:``license-manager-linux-subscriptions``: Documentation update release for AWS service
+* api-change:``network-firewall``: Adds support for Logical Operators in Container Associations. Customer can now combine conditions with AND, OR and NOT to build more precise filters and rules.
+* api-change:``observabilityadmin``: Added new TagFieldSpecifications field support in VPCFlowLogParameters for Observability Admin Telemetry Rule for account and organization level
+* api-change:``omics``: Amazon HealthOmics adds support for task level VPC Configurations
+* api-change:``payment-cryptography``: Adds new TR-31 key usage 11 to CreateKey and ImportKey, for keys used to derive DK (ZKA) PIN, MAC and data session keys.
+* api-change:``payment-cryptography-data``: Adds support for DK (ZKA) session key derivation to the GenerateMac, VerifyMac, EncryptData and DecryptData APIs, and DK (ZKA) PAC session key derivation to the TranslatePinData API.
+* api-change:``resiliencehubv2``: Adding support for custom test templates and on-demand test reports in AWS Resilience Hub.
+* api-change:``route53``: Add paginator for ListHostedZonesByVPC API
+* api-change:``s3``: Update the GetPart API reference, that objects in Archive Access tier or Deep Archive Access tier of the Intelligent Tiering storage class specifically are not supported.
+* api-change:``sagemaker``: Add support for DetailedObservabilityConfig in SageMaker AI Training Jobs to publish detailed GPU (DCGM), host, network, and NCCL OpenTelemetry metrics from training instances to Amazon CloudWatch
+* api-change:``vpc-lattice``: Amazon VPC Lattice now supports mutable max request duration on VPC Lattice Services
+* bugfix:Retry: Recalculate the ``ttl`` in the ``amz-sdk-request`` header for each retry, including retries that follow an attempt without a response.
+* enhancement:``python-dateutil``: Added support for python-dateutil 3.x and 4.x
+* feature:credentials: Supported AWS credential providers now continue using cached credentials after refresh failures and retry refresh with backoff. Requests rejected with ``ExpiredToken`` or ``ExpiredTokenException`` now invalidate cached credentials and are retried, with credentials resolved again for each retry attempt. This improves resilience to temporary credential source outages and standardizes credential refresh timing. During an outage, requests may reach the service and return authentication errors instead of failing client-side during credential refresh. See https://docs.aws.amazon.com/sdkref/latest/guide/feature-credential-refresh.html for details and the full list of supported providers.
+
+
 1.44.23
 =======
 
