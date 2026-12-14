@@ -46,6 +46,25 @@ class BotoCoreError(Exception):
         return _exception_from_packed_args, (self.__class__, None, self.kwargs)
 
 
+class RefreshNonRecoverableError:
+    """Marker for refresh failures that should bypass refresh backoff and be
+    raised immediately to the caller.
+
+    This class is intended to be mixed into provider-specific exceptions and
+    is not raised directly.
+    """
+
+
+class RefreshNonRecoverableWhenCredentialsExpiredError:
+    """Marker for refresh failures that are non-recoverable only once the
+    cached credentials have expired.
+
+    While the cached credentials are still valid, the refresh backs off and
+    they continue to be used. This class is intended to be mixed into
+    provider-specific exceptions and is not raised directly.
+    """
+
+
 class DataNotFoundError(BotoCoreError):
     """
     The data associated with a particular path could not be loaded.
@@ -173,7 +192,9 @@ class NoAuthTokenError(BotoCoreError):
     fmt = 'Unable to locate authorization token'
 
 
-class TokenRetrievalError(BotoCoreError):
+class TokenRetrievalError(
+    BotoCoreError, RefreshNonRecoverableWhenCredentialsExpiredError
+):
     """
     Error attempting to retrieve a token from a remote source.
 
@@ -725,7 +746,9 @@ class InfiniteLoopConfigError(InvalidConfigError):
     )
 
 
-class RefreshWithMFAUnsupportedError(BotoCoreError):
+class RefreshWithMFAUnsupportedError(
+    BotoCoreError, RefreshNonRecoverableError
+):
     fmt = 'Cannot refresh credentials: MFA token required.'
 
 
@@ -764,11 +787,11 @@ class SSOError(BotoCoreError):
     )
 
 
-class SSOTokenLoadError(SSOError):
+class SSOTokenLoadError(SSOError, RefreshNonRecoverableError):
     fmt = "Error loading SSO Token: {error_msg}"
 
 
-class UnauthorizedSSOTokenError(SSOError):
+class UnauthorizedSSOTokenError(SSOError, RefreshNonRecoverableError):
     fmt = (
         "The SSO session associated with this profile has expired or is "
         "otherwise invalid. To refresh this SSO session run aws sso login "
@@ -783,11 +806,11 @@ class LoginError(BotoCoreError):
     )
 
 
-class LoginRefreshRequired(LoginError):
+class LoginRefreshRequired(LoginError, RefreshNonRecoverableError):
     fmt = "Your session has expired or credentials have changed. Please reauthenticate using 'aws login'."
 
 
-class LoginInsufficientPermissions(LoginError):
+class LoginInsufficientPermissions(LoginError, RefreshNonRecoverableError):
     fmt = (
         "Unable to create or refresh login credentials due to insufficient "
         "permissions. You may be missing permission for the 'signin:CreateOAuth2Token' action."
@@ -796,6 +819,12 @@ class LoginInsufficientPermissions(LoginError):
 
 class LoginTokenLoadError(LoginError):
     fmt = "Error loading login session token: {error_msg}"
+
+
+class LoginInvalidCachedTokenError(
+    LoginTokenLoadError, RefreshNonRecoverableError
+):
+    pass
 
 
 class LoginAuthorizationCodeError(LoginError):

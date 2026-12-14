@@ -86,6 +86,20 @@
           "http_status_code": 400
         }
       }
+    },
+    "expired_token": {
+      "applies_when": {
+        "response": {
+          "service_error_code": "ExpiredToken"
+        }
+      }
+    },
+    "expired_token_exception": {
+      "applies_when": {
+        "response": {
+          "service_error_code": "ExpiredTokenException"
+        }
+      }
     }
   },
   "retry": {
@@ -108,7 +122,9 @@
           "request_throttled_exception": {"$ref": "request_throttled_exception"},
           "throttling": {"$ref": "throttling"},
           "too_many_requests": {"$ref": "too_many_requests"},
-          "throughput_exceeded": {"$ref": "throughput_exceeded"}
+          "throughput_exceeded": {"$ref": "throughput_exceeded"},
+          "expired_token": {"$ref": "expired_token"},
+          "expired_token_exception": {"$ref": "expired_token_exception"}
       }
     },
     "organizations": {
