@@ -289,6 +289,68 @@ class TestRetryInterface(TestEndpointBase):
         response = self.endpoint.make_request(self._operation, request_dict())
         self.assertEqual(response[1]['ResponseMetadata']['RetryAttempts'], 0)
 
+    def test_ttl_excludes_retry_backoff(self):
+        ttls = self._send_with_retries(
+            [self._date_response(), self._date_response()], backoff=15
+        )
+        self.assertEqual(ttls, [None, '20190601T000115Z'])
+
+    def test_ttl_recalculated_after_attempt_without_response(self):
+        ttls = self._send_with_retries(
+            [
+                self._date_response(),
+                HTTPClientError(error='timeout'),
+                self._date_response(),
+            ],
+            backoff=1,
+        )
+        self.assertEqual(ttls, [None, '20190601T000101Z', '20190601T000202Z'])
+
+    def _date_response(self):
+        return mock.Mock(
+            status_code=503,
+            headers={'Date': 'Sat, 01 Jun 2019 00:00:00 GMT'},
+            content=b'{}',
+        )
+
+    def _send_with_retries(self, outcomes, backoff):
+        read_timeout = 60
+        clock = [datetime.datetime(2019, 6, 1, 0, 0, 0)]
+        outcomes = list(outcomes)
+        retries_left = [len(outcomes) - 1]
+        ttls = []
+        r = request_dict()
+        r['context']['client_config'] = Config(read_timeout=read_timeout)
+
+        def advance(seconds):
+            clock[0] += datetime.timedelta(seconds=seconds)
+
+        def send(request):
+            ttls.append(r['context']['retries'].get('ttl'))
+            outcome = outcomes.pop(0)
+            if isinstance(outcome, Exception):
+                advance(read_timeout)
+                raise outcome
+            return outcome
+
+        def emit(event_name, **kwargs):
+            if event_name.startswith('needs-retry') and retries_left[0]:
+                retries_left[0] -= 1
+                return [(None, backoff)]
+            return [(None, None)]
+
+        self.http_session.send.side_effect = send
+        self.event_emitter.emit.side_effect = emit
+        with (
+            mock.patch(
+                'botocore.endpoint.get_current_datetime',
+                side_effect=lambda: clock[0],
+            ),
+            mock.patch('time.sleep', side_effect=advance),
+        ):
+            self.endpoint.make_request(self._operation, r)
+        return ttls
+
 
 class TestS3ResetStreamOnRetry(TestEndpointBase):
     def setUp(self):
