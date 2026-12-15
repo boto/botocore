@@ -285,6 +285,10 @@ class StreamingChecksumBody(StreamingBody):
         self._checksum = checksum
         self._expected = expected
 
+    @property
+    def checksum(self):
+        return self._checksum
+
     def read(self, amt=None):
         chunk = super().read(amt=amt)
         self._checksum.update(chunk)
@@ -294,16 +298,19 @@ class StreamingChecksumBody(StreamingBody):
 
     def readinto(self, b):
         amount_read = super().readinto(b)
-        if amount_read == len(b):
+        buffer_size = memoryview(b).nbytes
+        if amount_read == buffer_size:
             view = b
         else:
-            view = memoryview(b)[:amount_read]
+            view = memoryview(b).cast("B")[:amount_read]
         self._checksum.update(view)
-        if amount_read == 0 and len(b) > 0:
+        if amount_read == 0 and buffer_size > 0:
             self._validate_checksum()
         return amount_read
 
     def _validate_checksum(self):
+        if self._expected is None:
+            return
         if self._checksum.digest() != base64.b64decode(self._expected):
             error_msg = (
                 f"Expected checksum {self._expected} did not match calculated "

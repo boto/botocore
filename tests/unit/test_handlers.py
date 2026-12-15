@@ -33,6 +33,7 @@ from botocore.docs.example import RequestExampleDocumenter
 from botocore.docs.params import RequestParamsDocumenter
 from botocore.exceptions import (
     AliasConflictParameterError,
+    InvalidRegionError,
     MD5UnavailableError,
     ParamValidationError,
 )
@@ -265,6 +266,118 @@ class TestHandlers(BaseSessionTest):
         # We should also populate the DestinationRegion with the
         # region_name of the endpoint object.
         self.assertEqual(params['DestinationRegion'], 'us-east-1')
+
+    def _make_presign_request_signer(self, service_name):
+        # RequestSigner only holds a weak reference to the emitter.
+        self._presign_event_emitter = HierarchicalEmitter()
+        return RequestSigner(
+            ServiceId(service_name),
+            'us-east-1',
+            service_name,
+            'v4',
+            Credentials('key', 'secret'),
+            self._presign_event_emitter,
+        )
+
+    def _make_presign_request_dict(self, service_name, params):
+        return {
+            'body': params,
+            'url': f'https://{service_name}.us-east-1.amazonaws.com',
+            'method': 'POST',
+            'headers': {},
+            'context': {},
+        }
+
+    _INVALID_SOURCE_REGIONS = [
+        'attacker.example.org/x',
+        'us-west-2.evil.com',
+        'evil.com#',
+        'a@b',
+        'us-west-2/../x',
+        'us west 2',
+        '',
+        None,
+        123,
+    ]
+
+    def test_inject_presigned_url_ec2_rejects_invalid_source_region(self):
+        operation_model = mock.Mock()
+        operation_model.name = 'CopySnapshot'
+        request_signer = self._make_presign_request_signer('ec2')
+        for source_region in self._INVALID_SOURCE_REGIONS:
+            with self.subTest(source_region=source_region):
+                params = {'SourceRegion': source_region}
+                request_dict = self._make_presign_request_dict('ec2', params)
+                with mock.patch.object(
+                    request_signer, 'generate_presigned_url'
+                ) as presign:
+                    with self.assertRaises(InvalidRegionError):
+                        handlers.inject_presigned_url_ec2(
+                            request_dict, request_signer, operation_model
+                        )
+                presign.assert_not_called()
+                self.assertNotIn('PresignedUrl', params)
+
+    def test_inject_presigned_url_rds_rejects_invalid_source_region(self):
+        operation_model = mock.Mock()
+        operation_model.name = 'CopyDBSnapshot'
+        request_signer = self._make_presign_request_signer('rds')
+        for source_region in self._INVALID_SOURCE_REGIONS:
+            with self.subTest(source_region=source_region):
+                params = {'SourceRegion': source_region}
+                request_dict = self._make_presign_request_dict('rds', params)
+                with mock.patch.object(
+                    request_signer, 'generate_presigned_url'
+                ) as presign:
+                    with self.assertRaises(InvalidRegionError):
+                        handlers.inject_presigned_url_rds(
+                            request_dict, request_signer, operation_model
+                        )
+                presign.assert_not_called()
+                self.assertNotIn('PreSignedUrl', params)
+
+    def test_inject_presigned_url_accepts_valid_source_regions(self):
+        operation_model = mock.Mock()
+        operation_model.name = 'CopyDBSnapshot'
+        request_signer = self._make_presign_request_signer('rds')
+        for source_region in ['us-west-2', 'us-gov-west-1', 'eu-isoe-west-1']:
+            with self.subTest(source_region=source_region):
+                params = {'SourceRegion': source_region}
+                request_dict = self._make_presign_request_dict('rds', params)
+                handlers.inject_presigned_url_rds(
+                    request_dict, request_signer, operation_model
+                )
+                self.assertIn(
+                    f'https://rds.{source_region}.amazonaws.com?',
+                    params['PreSignedUrl'],
+                )
+
+    def test_user_presigned_url_skips_source_region_validation(self):
+        operation_model = mock.Mock()
+        operation_model.name = 'CopyDBSnapshot'
+        request_signer = self._make_presign_request_signer('rds')
+        params = {
+            'SourceRegion': 'attacker.example.org/x',
+            'PreSignedUrl': 'https://example.com',
+        }
+        request_dict = self._make_presign_request_dict('rds', params)
+        handlers.inject_presigned_url_rds(
+            request_dict, request_signer, operation_model
+        )
+        self.assertEqual(params['PreSignedUrl'], 'https://example.com')
+        self.assertNotIn('SourceRegion', params)
+
+        operation_model.name = 'CopySnapshot'
+        request_signer = self._make_presign_request_signer('ec2')
+        params = {
+            'SourceRegion': 'attacker.example.org/x',
+            'PresignedUrl': 'https://example.com',
+        }
+        request_dict = self._make_presign_request_dict('ec2', params)
+        handlers.inject_presigned_url_ec2(
+            request_dict, request_signer, operation_model
+        )
+        self.assertEqual(params['PresignedUrl'], 'https://example.com')
 
     def test_use_event_operation_name(self):
         operation_model = mock.Mock()
@@ -765,6 +878,38 @@ class TestHandlers(BaseSessionTest):
             'b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9',
         )
 
+    def test_add_retry_headers_sets_both_headers(self):
+        request = AWSRequest()
+        request.context['retries'] = {
+            'invocation-id': 'abc-123',
+            'attempt': 2,
+            'max': 3,
+        }
+        handlers.add_retry_headers(request)
+        self.assertEqual(request.headers['amz-sdk-invocation-id'], 'abc-123')
+        self.assertEqual(
+            request.headers['amz-sdk-request'], 'attempt=2; max=3'
+        )
+
+    def test_request_created_on_synthesized_request_does_not_raise(self):
+        # s3transfer's functional tests emit ``request-created`` on an
+        # ``AWSRequest`` they build themselves, so no endpoint created the
+        # retries context first. In standard mode the seeder runs before
+        # ``add_retry_headers``; it must not create a partial context that
+        # makes ``add_retry_headers`` raise.
+        client = self.session.create_client(
+            's3', config=Config(retries={'mode': 'standard'})
+        )
+        request = AWSRequest(method='PUT', url='https://s3.amazonaws.com')
+        client.meta.events.emit(
+            'request-created.s3.PutObject',
+            request=request,
+            operation_name='PutObject',
+        )
+        self.assertNotIn('retries', request.context)
+        self.assertNotIn('amz-sdk-invocation-id', request.headers)
+        self.assertNotIn('amz-sdk-request', request.headers)
+
     def test_switch_host_with_param(self):
         request = AWSRequest()
         url = 'https://machinelearning.us-east-1.amazonaws.com'
@@ -1189,8 +1334,12 @@ class TestRetryHandlerOrder(BaseSessionTest):
                 names.append(str(handler))
         return names
 
-    def test_s3_special_case_is_before_other_retry(self):
-        client = self.session.create_client('s3')
+    def assert_s3_special_case_is_before_other_retry(
+        self, retry_mode, retry_handler_name
+    ):
+        client = self.session.create_client(
+            's3', config=Config(retries={'mode': retry_mode})
+        )
         service_model = self.session.get_service_model('s3')
         operation = service_model.operation_model('CopyObject')
         responses = client.meta.events.emit(
@@ -1209,13 +1358,25 @@ class TestRetryHandlerOrder(BaseSessionTest):
         # care about the absolute order.
         names = self.get_handler_names(responses)
         self.assertIn('_update_status_code', names)
-        self.assertIn('RetryHandler', names)
+        self.assertIn(retry_handler_name, names)
         s3_200_handler = names.index('_update_status_code')
-        general_retry_handler = names.index('RetryHandler')
+        general_retry_handler = names.index(retry_handler_name)
         self.assertTrue(
             s3_200_handler < general_retry_handler,
             "S3 200 error handler was supposed to be before "
             "the general retry handler, but it was not.",
+        )
+
+    def test_s3_special_case_is_before_other_retry(self):
+        # Standard mode registers the bound ``RetryHandler.needs_retry``.
+        self.assert_s3_special_case_is_before_other_retry(
+            'standard', 'needs_retry'
+        )
+
+    def test_s3_special_case_is_before_legacy_retry(self):
+        # Legacy mode registers a ``RetryHandler`` instance.
+        self.assert_s3_special_case_is_before_other_retry(
+            'legacy', 'RetryHandler'
         )
 
 

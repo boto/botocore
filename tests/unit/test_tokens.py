@@ -10,20 +10,25 @@
 # distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF
 # ANY KIND, either express or implied. See the License for the specific
 # language governing permissions and limitations under the License.
+import unittest
 
 import dateutil.parser
 import pytest
 
 from botocore.exceptions import (
+    EndpointConnectionError,
     InvalidConfigError,
+    ParamValidationError,
     SSOTokenLoadError,
     TokenRetrievalError,
+    UnknownTokenProviderError,
 )
 from botocore.session import Session
 from botocore.tokens import (
     FrozenAuthToken,
     ScopedEnvTokenProvider,
     SSOTokenProvider,
+    TokenProviderChain,
 )
 from tests import mock
 
@@ -356,6 +361,102 @@ def test_sso_token_provider_refresh(test_case):
     assert not test_case.keys(), "All fields of test case should be handled"
 
 
+@pytest.mark.parametrize(
+    "current_time,expected_exception",
+    [
+        # Token still valid, but inside its refresh window.
+        ("2021-12-25T12:50:00Z", None),
+        # Token expired.
+        ("2021-12-25T13:30:00Z", TokenRetrievalError),
+    ],
+)
+def test_sso_token_provider_refresh_connection_error(
+    current_time, expected_exception
+):
+    config = {
+        "profiles": {"test": {"sso_session": "admin"}},
+        "sso_sessions": {
+            "admin": {
+                "sso_region": "us-west-2",
+                "sso_start_url": "https://d-123.awsapps.com/start",
+            }
+        },
+    }
+    cache_key = "d033e22ae348aeb5660fc2140aec35850c4da997"
+    token_cache = {
+        cache_key: {
+            "startUrl": "https://d-123.awsapps.com/start",
+            "region": "us-west-2",
+            "accessToken": "cachedtoken",
+            "expiresAt": "2021-12-25T13:00:00Z",
+            "clientId": "clientid",
+            "clientSecret": "YSBzZWNyZXQ=",
+            "registrationExpiresAt": "2022-12-25T13:30:00Z",
+            "refreshToken": "cachedrefreshtoken",
+        }
+    }
+    mock_session = _create_mock_session(config)
+    mock_sso_oidc = mock.Mock()
+    mock_sso_oidc.create_token.side_effect = EndpointConnectionError(
+        endpoint_url="https://oidc.us-west-2.amazonaws.com"
+    )
+    mock_session.create_client.return_value = mock_sso_oidc
+    now = dateutil.parser.parse(current_time)
+    resolver = SSOTokenProvider(
+        mock_session, token_cache, time_fetcher=lambda: now
+    )
+
+    auth_token = resolver.load_token()
+
+    if expected_exception is not None:
+        with pytest.raises(expected_exception):
+            auth_token.get_frozen_token()
+        # Refresh attempts are throttled, but the token must not be returned.
+        with pytest.raises(expected_exception):
+            auth_token.get_frozen_token()
+    else:
+        assert auth_token.get_frozen_token().token == "cachedtoken"
+    mock_sso_oidc.create_token.assert_called_once()
+
+
+def test_sso_token_provider_refresh_propagates_non_connection_errors():
+    config = {
+        "profiles": {"test": {"sso_session": "admin"}},
+        "sso_sessions": {
+            "admin": {
+                "sso_region": "us-west-2",
+                "sso_start_url": "https://d-123.awsapps.com/start",
+            }
+        },
+    }
+    cache_key = "d033e22ae348aeb5660fc2140aec35850c4da997"
+    token_cache = {
+        cache_key: {
+            "startUrl": "https://d-123.awsapps.com/start",
+            "region": "us-west-2",
+            "accessToken": "cachedtoken",
+            "expiresAt": "2021-12-25T13:00:00Z",
+            "clientId": "clientid",
+            "clientSecret": "YSBzZWNyZXQ=",
+            "registrationExpiresAt": "2022-12-25T13:30:00Z",
+            "refreshToken": "cachedrefreshtoken",
+        }
+    }
+    mock_session = _create_mock_session(config)
+    mock_sso_oidc = mock.Mock()
+    mock_sso_oidc.create_token.side_effect = ParamValidationError(
+        report="Invalid type for parameter clientSecret"
+    )
+    mock_session.create_client.return_value = mock_sso_oidc
+    now = dateutil.parser.parse("2021-12-25T12:50:00Z")
+    resolver = SSOTokenProvider(
+        mock_session, token_cache, time_fetcher=lambda: now
+    )
+
+    with pytest.raises(ParamValidationError):
+        resolver.load_token().get_frozen_token()
+
+
 def test_scoped_env_token_provider_returns_token_when_present(monkeypatch):
     signing_name = 'my-service'
     token_env_var = 'AWS_BEARER_TOKEN_MY_SERVICE'
@@ -384,3 +485,77 @@ def test_scoped_env_token_provider_returns_none_when_signing_name_missing():
     auth_token = provider.load_token()
 
     assert auth_token is None
+
+
+class TokenProviderChainTest(unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.provider1 = mock.Mock()
+        self.provider1.METHOD = 'provider1'
+        self.provider2 = mock.Mock()
+        self.provider2.METHOD = 'provider2'
+
+    def test_inject_provider_before_existing(self):
+        custom_provider = mock.Mock()
+        custom_provider.METHOD = 'custom_provider'
+
+        provider_chain = TokenProviderChain([self.provider1, self.provider2])
+        provider_chain.insert_before(self.provider1.METHOD, custom_provider)
+        provider_chain.load_token()
+
+        custom_provider.load_token.assert_called_once()
+        self.provider1.load_token.assert_not_called()
+
+    def test_insert_before_raises_on_unknown_provider(self):
+        custom_provider = mock.Mock()
+        custom_provider.METHOD = 'custom_provider'
+        provider_chain = TokenProviderChain([self.provider1])
+        with pytest.raises(UnknownTokenProviderError):
+            provider_chain.insert_before('nonexistent', custom_provider)
+
+    def test_inject_provider_after_existing(self):
+        custom_provider = mock.Mock()
+        custom_provider.METHOD = 'custom_provider'
+        custom_provider.load_token.return_value = 'custom-token'
+        self.provider1.load_token.return_value = None
+
+        provider_chain = TokenProviderChain([self.provider1, self.provider2])
+        provider_chain.insert_after(self.provider1.METHOD, custom_provider)
+        loaded_token = provider_chain.load_token()
+
+        assert loaded_token == 'custom-token'
+        self.provider2.load_token.assert_not_called()
+
+    def test_insert_after_raises_on_unknown_provider(self):
+        custom_provider = mock.Mock()
+        custom_provider.METHOD = 'custom_provider'
+        provider_chain = TokenProviderChain([self.provider1])
+        with pytest.raises(UnknownTokenProviderError):
+            provider_chain.insert_after('nonexistent', custom_provider)
+
+    def test_remove_existing_provider(self):
+        provider_chain = TokenProviderChain([self.provider1, self.provider2])
+        provider_chain.remove(self.provider1.METHOD)
+        provider_chain.load_token()
+
+        self.provider1.load_token.assert_not_called()
+        self.provider2.load_token.assert_called_once()
+
+    def test_remove_noops_when_provider_not_present(self):
+        custom_provider = mock.Mock()
+        custom_provider.METHOD = 'custom_provider'
+        provider_chain = TokenProviderChain([self.provider1, self.provider2])
+        provider_chain.remove(custom_provider.METHOD)
+        provider_chain.load_token()
+
+        self.provider1.load_token.assert_called_once()
+
+    def test_get_provider(self):
+        provider_chain = TokenProviderChain([self.provider1, self.provider2])
+        provider = provider_chain.get_provider(self.provider1.METHOD)
+        assert provider == self.provider1
+
+    def test_get_provider_raises_on_unknown_provider(self):
+        provider_chain = TokenProviderChain([self.provider1])
+        with pytest.raises(UnknownTokenProviderError):
+            provider_chain.get_provider('nonexistent')

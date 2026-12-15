@@ -94,6 +94,8 @@ from botocore.plugin import (
     reset_plugin_context,
     set_plugin_context,
 )
+from botocore.service_module_names import SERVICE_MODULE_NAMES
+from botocore.useragent import register_feature_id
 
 logger = logging.getLogger(__name__)
 DEFAULT_METADATA_SERVICE_TIMEOUT = 1
@@ -110,6 +112,9 @@ RETRYABLE_HTTP_ERRORS = (
     EndpointConnectionError,
     ConnectionClosedError,
     ConnectTimeoutError,
+)
+INVALID_CREDENTIAL_ERROR_CODES = frozenset(
+    ('ExpiredToken', 'ExpiredTokenException')
 )
 S3_ACCELERATE_WHITELIST = ['dualstack']
 # In switching events from using service name / endpoint prefix to service
@@ -262,20 +267,33 @@ def has_header(header_name, headers):
         return header_name.lower() in [key.lower() for key in headers.keys()]
 
 
+_TABLED_MODULE_NAMES = frozenset(SERVICE_MODULE_NAMES.values())
+
+
 def get_service_module_name(service_model):
     """Returns the module name for a service
 
-    This is the value used in both the documentation and client class name
+    This is the value used in both the documentation and client class name.
+
+    The name is taken from ``SERVICE_MODULE_NAMES`` when the ``serviceId``
+    has an entry there, otherwise derived from the ``serviceId`` itself.
+
+    :raises ValueError: if the derived name is already used by an entry in
+        ``SERVICE_MODULE_NAMES``.
     """
-    name = service_model.metadata.get(
-        'serviceAbbreviation',
-        service_model.metadata.get(
-            'serviceFullName', service_model.service_name
-        ),
-    )
-    name = name.replace('Amazon', '')
-    name = name.replace('AWS', '')
-    name = re.sub(r'\W+', '', name)
+    service_id = service_model.metadata.get('serviceId')
+    if service_id is None:
+        return service_model.service_name
+    if service_id in SERVICE_MODULE_NAMES:
+        return SERVICE_MODULE_NAMES[service_id]
+    name = re.sub(r'\W+', '', service_id)
+    if name in _TABLED_MODULE_NAMES:
+        raise ValueError(
+            f'serviceId {service_id!r} derives the module name {name!r}, '
+            f'which is already used by another service in '
+            f'SERVICE_MODULE_NAMES. Record a different name for '
+            f'{service_id!r} in that table.'
+        )
     return name
 
 
@@ -385,6 +403,18 @@ class _RetriesExceededError(Exception):
     """Internal exception used when the number of retries are exceeded."""
 
     pass
+
+
+class _IMDSCredentialsUnavailable(dict):
+    """The result when IMDS returns no credentials, with the reason why.
+
+    It behaves like an empty dict, so existing checks for missing credentials
+    still work. A failed refresh uses the reason in the warning it logs.
+    """
+
+    def __init__(self, reason):
+        super().__init__()
+        self.reason = reason
 
 
 class BadIMDSRequestError(Exception):
@@ -527,6 +557,7 @@ class IMDSFetcher:
         if token is not None:
             headers['x-aws-ec2-metadata-token'] = token
         self._add_user_agent(headers)
+        last_failure = None
         for i in range(self._num_attempts):
             try:
                 request = botocore.awsrequest.AWSRequest(
@@ -535,6 +566,9 @@ class IMDSFetcher:
                 response = self._session.send(request.prepare())
                 if not retry_func(response):
                     return response
+                last_failure = f'HTTP {response.status_code}'
+                if response.status_code == 200:
+                    last_failure += ' with an empty or invalid body'
             except RETRYABLE_HTTP_ERRORS as e:
                 logger.debug(
                     "Caught retryable HTTP exception while making metadata "
@@ -543,7 +577,11 @@ class IMDSFetcher:
                     e,
                     exc_info=True,
                 )
-        raise self._RETRIES_EXCEEDED_ERROR_CLS()
+                last_failure = str(e)
+        error = self._RETRIES_EXCEEDED_ERROR_CLS()
+        # Attach the last failure so callers can report why the request failed.
+        error.last_failure = last_failure
+        raise error
 
     def _add_user_agent(self, headers):
         if self._user_agent is not None:
@@ -597,6 +635,17 @@ class InstanceMetadataFetcher(IMDSFetcher):
     ]
 
     def retrieve_iam_role_credentials(self):
+        # Extends expiry so callers using this fetcher directly keep static
+        # stability during IMDS outages. InstanceMetadataProvider calls
+        # _retrieve_iam_role_credentials instead, since its credentials
+        # already provide static stability.
+        credentials = self._retrieve_iam_role_credentials()
+        if not credentials:
+            return {}
+        self._evaluate_expiration(credentials)
+        return credentials
+
+    def _retrieve_iam_role_credentials(self):
         try:
             token = self._fetch_metadata_token()
             role_name = self._get_iam_role(token)
@@ -609,7 +658,6 @@ class InstanceMetadataFetcher(IMDSFetcher):
                     'token': credentials['Token'],
                     'expiry_time': credentials['Expiration'],
                 }
-                self._evaluate_expiration(credentials)
                 return credentials
             else:
                 # IMDS can return a 200 response that has a JSON formatted
@@ -626,16 +674,32 @@ class InstanceMetadataFetcher(IMDSFetcher):
                         'credentials: %s.',
                         credentials,
                     )
-                return {}
-        except self._RETRIES_EXCEEDED_ERROR_CLS:
+                    return _IMDSCredentialsUnavailable(
+                        f"IMDS returned {credentials['Code']}: "
+                        f"{credentials['Message']}"
+                    )
+                missing = [
+                    field
+                    for field in self._REQUIRED_CREDENTIAL_FIELDS
+                    if field not in credentials
+                ]
+                return _IMDSCredentialsUnavailable(
+                    f"IMDS response did not contain: {', '.join(missing)}"
+                )
+        except self._RETRIES_EXCEEDED_ERROR_CLS as e:
             logger.debug(
                 "Max number of attempts exceeded (%s) when "
                 "attempting to retrieve data from metadata service.",
                 self._num_attempts,
             )
+            reason = f'IMDS request failed after {self._num_attempts} attempts'
+            last_failure = getattr(e, 'last_failure', None)
+            if last_failure:
+                reason += f', last failure: {last_failure}'
+            return _IMDSCredentialsUnavailable(reason)
         except BadIMDSRequestError as e:
             logger.debug("Bad IMDS request: %s", e.request)
-        return {}
+            return _IMDSCredentialsUnavailable('IMDS rejected the request')
 
     def _get_iam_role(self, token=None):
         return self._get_request(
@@ -1842,6 +1906,8 @@ class S3RegionRedirectorv2:
             bucket,
             new_region,
         )
+        register_feature_id('S3_REGION_REDIRECT')
+
         # Adding the new region to _cache will make construct_endpoint() to
         # use the new region as value for the AWS::Region builtin parameter.
         self._cache[bucket] = new_region
@@ -1921,6 +1987,7 @@ class S3RegionRedirectorv2:
         if bucket is not None and bucket in self._cache:
             new_region = self._cache.get(bucket)
             builtins['AWS::Region'] = new_region
+            register_feature_id('S3_REGION_REDIRECT')
 
     def annotate_request_context(self, params, context, **kwargs):
         """Store the bucket name in context for later use when redirecting.
@@ -3415,8 +3482,17 @@ class SSOTokenLoader:
             error_msg = f'Token for {name} does not exist'
             raise SSOTokenLoadError(error_msg=error_msg)
 
-        token = self._cache[cache_key]
-        if 'accessToken' not in token or 'expiresAt' not in token:
+        try:
+            # The cache raises KeyError when the file isn't valid JSON. Reading
+            # and parsing the expiration fails on a malformed token.
+            token = self._cache[cache_key]
+            expires_at = token['expiresAt']
+            if not isinstance(expires_at, datetime.datetime):
+                dateutil.parser.parse(expires_at)
+            valid = 'accessToken' in token
+        except (KeyError, TypeError, ValueError, OverflowError):
+            valid = False
+        if not valid:
             error_msg = f'Token for {start_url} is invalid'
             raise SSOTokenLoadError(error_msg=error_msg)
         return token
@@ -3680,8 +3756,6 @@ CLIENT_NAME_TO_HYPHENIZED_SERVICE_ID_OVERRIDES = {
     'globalaccelerator': 'global-accelerator',
     'iot-data': 'iot-data-plane',
     'iot-jobs-data': 'iot-jobs-data-plane',
-    'iotevents-data': 'iot-events-data',
-    'iotevents': 'iot-events',
     'iotwireless': 'iot-wireless',
     'kinesisanalytics': 'kinesis-analytics',
     'kinesisanalyticsv2': 'kinesis-analytics-v2',

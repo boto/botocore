@@ -198,6 +198,17 @@ class RequestSigner:
                     raise e
 
             auth.add_auth(request)
+            # Record the access key that signed this request unless it used alternate
+            # credentials supplied per-request (request_credentials) or resolved from
+            # an identity cache (identity_cache).
+            if signing_context.get('request_credentials') or (
+                signing_context.get('identity_cache') is not None
+            ):
+                return
+            credentials = getattr(auth, 'credentials', None)
+            access_key = getattr(credentials, 'access_key', None)
+            if access_key is not None:
+                request.context['signing_access_key'] = access_key
 
     def _resolve_identity_cache(self, kwargs, cache, cache_key):
         kwargs['identity_cache'] = cache
@@ -237,6 +248,7 @@ class RequestSigner:
             region_name=region_name,
             signature_version=signature_version,
             context=context,
+            operation_name=operation_name,
         )
 
         if response is not None:
@@ -758,6 +770,17 @@ def generate_presigned_url(
 ):
     """Generate a presigned url given a client, its method, and arguments
 
+    .. warning::
+
+        For backwards compatibility, S3 presigned URLs use Signature
+        Version 2 by default in regions where S3 supports it. As a result,
+        some ``Params`` entries are not signed. Some headers, including the
+        conditionals and ``Range``, are also silently dropped.
+
+        It is recommended to configure the S3 client with Signature
+        Version 4 by setting ``signature_version='s3v4'`` in the client's
+        ``Config``.
+
     :type ClientMethod: string
     :param ClientMethod: The client method to presign for
 
@@ -921,6 +944,8 @@ def generate_presigned_post(
 
     if conditions is None:
         conditions = []
+    else:
+        conditions = conditions.copy()
 
     context = {
         'is_presign_request': True,

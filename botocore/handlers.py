@@ -50,17 +50,18 @@ from botocore.compat import (
 from botocore.docs.utils import (
     AppendParamDocumentation,
     AutoPopulatedParam,
+    DocumentModifiedShape,
     HideParamFromOperations,
 )
 from botocore.endpoint_provider import VALID_HOST_LABEL_RE
 from botocore.exceptions import (
     AliasConflictParameterError,
+    InvalidRegionError,
     MissingServiceIdError,  # noqa: F401
     ParamValidationError,
     UnsupportedTLSVersionWarning,
 )
 from botocore.regions import EndpointResolverBuiltins
-from botocore.serialize import TIMESTAMP_PRECISION_MILLISECOND
 from botocore.signers import (
     add_dsql_generate_db_auth_token_methods,
     add_generate_db_auth_token,
@@ -77,6 +78,7 @@ from botocore.utils import (
     is_global_accesspoint,  # noqa: F401
     percent_encode,
     switch_host_with_param,
+    validate_region_name,
 )
 
 logger = logging.getLogger(__name__)
@@ -504,9 +506,18 @@ def _quote_source_header(value):
         return percent_encode(first, safe=SAFE_CHARS + '/') + version_id
 
 
+def _validate_cross_region_source_region(source_region):
+    # The source region is substituted into the request URL, so it must
+    # be a single valid region name before it is used to build a URL.
+    if not isinstance(source_region, str) or not source_region:
+        raise InvalidRegionError(region_name=source_region)
+    validate_region_name(source_region)
+
+
 def _get_cross_region_presigned_url(
     request_signer, request_dict, model, source_region, destination_region
 ):
+    _validate_cross_region_source_region(source_region)
     # The better way to do this is to actually get the
     # endpoint_resolver and get the endpoint_url given the
     # source region.  In this specific case, we know that
@@ -1088,11 +1099,6 @@ def remove_polly_start_speech_synthesis_stream(class_attributes, **kwargs):
         del class_attributes['start_speech_synthesis_stream']
 
 
-def enable_millisecond_timestamp_precision(serializer_kwargs, **kwargs):
-    """Event handler to enable millisecond precision"""
-    serializer_kwargs['timestamp_precision'] = TIMESTAMP_PRECISION_MILLISECOND
-
-
 def add_retry_headers(request, **kwargs):
     retries_context = request.context.get('retries')
     if not retries_context:
@@ -1507,6 +1513,14 @@ BUILTIN_HANDLERS = [
         ClientMethodAlias('stop_otel_enrichment'),
     ),
     (
+        'getattr.cloudwatch.update_o_tel_enrichment',
+        ClientMethodAlias('update_otel_enrichment'),
+    ),
+    (
+        'getattr.signin.create_o_auth2_token',
+        ClientMethodAlias('create_oauth2_token'),
+    ),
+    (
         'before-parameter-build.s3.UploadPart',
         convert_body_to_file_like_object,
         REGISTER_LAST,
@@ -1533,11 +1547,16 @@ BUILTIN_HANDLERS = [
         'creating-client-class.polly',
         remove_polly_start_speech_synthesis_stream,
     ),
-    (
-        'creating-serializer.bedrock-agentcore',
-        enable_millisecond_timestamp_precision,
-    ),
     ('after-call.iam', json_decode_policies),
+    (
+        'docs.*.iam.*.complete-section',
+        DocumentModifiedShape(
+            'policyDocumentType',
+            new_type='dict',
+            new_description=None,
+            new_example_value='{}',
+        ).replace_documentation_for_matching_shape,
+    ),
     ('after-call.ec2.GetConsoleOutput', decode_console_output),
     ('after-call.cloudformation.GetTemplate', json_decode_template_body),
     ('after-call.s3.GetBucketLocation', parse_get_bucket_location),

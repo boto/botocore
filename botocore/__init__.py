@@ -17,7 +17,7 @@ import os
 import re
 from logging import NullHandler
 
-__version__ = '1.43.13'
+__version__ = '1.45.0'
 
 
 # Configure default logger to do nothing
@@ -50,6 +50,20 @@ _xform_cache = {
     ('ExecutePartiQLTransaction', '-'): 'execute-partiql-transaction',
     ('ExecutePartiQLBatch', '_'): 'execute_partiql_batch',
     ('ExecutePartiQLBatch', '-'): 'execute-partiql-batch',
+    ('CreateOAuth2Token', '_'): 'create_oauth2_token',
+    ('CreateOAuth2Token', '-'): 'create-oauth2-token',
+    ('CreateOAuth2TokenWithIAM', '_'): 'create_oauth2_token_with_iam',
+    ('CreateOAuth2TokenWithIAM', '-'): 'create-oauth2-token-with-iam',
+    (
+        'IntrospectOAuth2TokenWithIAM',
+        '_',
+    ): 'introspect_oauth2_token_with_iam',
+    (
+        'IntrospectOAuth2TokenWithIAM',
+        '-',
+    ): 'introspect-oauth2-token-with-iam',
+    ('RevokeOAuth2TokenWithIAM', '_'): 'revoke_oauth2_token_with_iam',
+    ('RevokeOAuth2TokenWithIAM', '-'): 'revoke-oauth2-token-with-iam',
     (
         'AssociateWhatsAppBusinessAccount',
         '_',
@@ -58,6 +72,10 @@ _xform_cache = {
         'AssociateWhatsAppBusinessAccount',
         '-',
     ): 'associate-whatsapp-business-account',
+    ('CreateWhatsAppDataset', '_'): 'create_whatsapp_dataset',
+    ('CreateWhatsAppDataset', '-'): 'create-whatsapp-dataset',
+    ('CreateWhatsAppFlow', '_'): 'create_whatsapp_flow',
+    ('CreateWhatsAppFlow', '-'): 'create-whatsapp-flow',
     ('CreateWhatsAppMessageTemplate', '_'): 'create_whatsapp_message_template',
     ('CreateWhatsAppMessageTemplate', '-'): 'create-whatsapp-message-template',
     (
@@ -76,10 +94,16 @@ _xform_cache = {
         'CreateWhatsAppMessageTemplateMedia',
         '-',
     ): 'create-whatsapp-message-template-media',
+    ('DeleteWhatsAppFlow', '_'): 'delete_whatsapp_flow',
+    ('DeleteWhatsAppFlow', '-'): 'delete-whatsapp-flow',
     ('DeleteWhatsAppMessageMedia', '_'): 'delete_whatsapp_message_media',
     ('DeleteWhatsAppMessageMedia', '-'): 'delete-whatsapp-message-media',
     ('DeleteWhatsAppMessageTemplate', '_'): 'delete_whatsapp_message_template',
     ('DeleteWhatsAppMessageTemplate', '-'): 'delete-whatsapp-message-template',
+    ('DeleteWhatsAppUsername', '_'): 'delete_whatsapp_username',
+    ('DeleteWhatsAppUsername', '-'): 'delete-whatsapp-username',
+    ('DeprecateWhatsAppFlow', '_'): 'deprecate_whatsapp_flow',
+    ('DeprecateWhatsAppFlow', '-'): 'deprecate-whatsapp-flow',
     (
         'DisassociateWhatsAppBusinessAccount',
         '_',
@@ -106,6 +130,14 @@ _xform_cache = {
     ): 'get-linked-whatsapp-business-account-phone-number',
     ('GetOTelEnrichment', '_'): 'get_otel_enrichment',
     ('GetOTelEnrichment', '-'): 'get-otel-enrichment',
+    ('GetWhatsAppBusinessPublicKey', '_'): 'get_whatsapp_business_public_key',
+    ('GetWhatsAppBusinessPublicKey', '-'): 'get-whatsapp-business-public-key',
+    ('GetWhatsAppCallPermission', '_'): 'get_whatsapp_call_permission',
+    ('GetWhatsAppCallPermission', '-'): 'get-whatsapp-call-permission',
+    ('GetWhatsAppFlow', '_'): 'get_whatsapp_flow',
+    ('GetWhatsAppFlow', '-'): 'get-whatsapp-flow',
+    ('GetWhatsAppFlowPreview', '_'): 'get_whatsapp_flow_preview',
+    ('GetWhatsAppFlowPreview', '-'): 'get-whatsapp-flow-preview',
     ('GetWhatsAppMessageMedia', '_'): 'get_whatsapp_message_media',
     ('GetWhatsAppMessageMedia', '-'): 'get-whatsapp-message-media',
     ('GetWhatsAppMessageTemplate', '_'): 'get_whatsapp_message_template',
@@ -118,12 +150,28 @@ _xform_cache = {
         'ListLinkedWhatsAppBusinessAccounts',
         '-',
     ): 'list-linked-whatsapp-business-accounts',
+    ('ListWhatsAppFlowAssets', '_'): 'list_whatsapp_flow_assets',
+    ('ListWhatsAppFlowAssets', '-'): 'list-whatsapp-flow-assets',
+    ('ListWhatsAppFlows', '_'): 'list_whatsapp_flows',
+    ('ListWhatsAppFlows', '-'): 'list-whatsapp-flows',
     ('ListWhatsAppMessageTemplates', '_'): 'list_whatsapp_message_templates',
     ('ListWhatsAppMessageTemplates', '-'): 'list-whatsapp-message-templates',
     ('ListWhatsAppTemplateLibrary', '_'): 'list_whatsapp_template_library',
     ('ListWhatsAppTemplateLibrary', '-'): 'list-whatsapp-template-library',
+    (
+        'ListWhatsAppUsernameSuggestions',
+        '_',
+    ): 'list_whatsapp_username_suggestions',
+    (
+        'ListWhatsAppUsernameSuggestions',
+        '-',
+    ): 'list-whatsapp-username-suggestions',
     ('PostWhatsAppMessageMedia', '_'): 'post_whatsapp_message_media',
     ('PostWhatsAppMessageMedia', '-'): 'post-whatsapp-message-media',
+    ('PublishWhatsAppFlow', '_'): 'publish_whatsapp_flow',
+    ('PublishWhatsAppFlow', '-'): 'publish-whatsapp-flow',
+    ('PutWhatsAppBusinessPublicKey', '_'): 'put_whatsapp_business_public_key',
+    ('PutWhatsAppBusinessPublicKey', '-'): 'put-whatsapp-business-public-key',
     (
         'PutWhatsAppBusinessAccountEventDestinations',
         '_',
@@ -132,14 +180,34 @@ _xform_cache = {
         'PutWhatsAppBusinessAccountEventDestinations',
         '-',
     ): 'put-whatsapp-business-account-event-destinations',
+    ('SendWhatsAppConversionEvent', '_'): 'send_whatsapp_conversion_event',
+    ('SendWhatsAppConversionEvent', '-'): 'send-whatsapp-conversion-event',
     ('SendWhatsAppMessage', '_'): 'send_whatsapp_message',
     ('SendWhatsAppMessage', '-'): 'send-whatsapp-message',
+    ('SendWhatsAppCallEvent', '_'): 'send_whatsapp_call_event',
+    ('SendWhatsAppCallEvent', '-'): 'send-whatsapp-call-event',
     ('StartOTelEnrichment', '_'): 'start_otel_enrichment',
     ('StartOTelEnrichment', '-'): 'start-otel-enrichment',
     ('StopOTelEnrichment', '_'): 'stop_otel_enrichment',
     ('StopOTelEnrichment', '-'): 'stop-otel-enrichment',
+    ('UpdateOTelEnrichment', '_'): 'update_otel_enrichment',
+    ('UpdateOTelEnrichment', '-'): 'update-otel-enrichment',
+    ('UpdateWhatsAppFlow', '_'): 'update_whatsapp_flow',
+    ('UpdateWhatsAppFlow', '-'): 'update-whatsapp-flow',
+    ('UpdateWhatsAppFlowAssets', '_'): 'update_whatsapp_flow_assets',
+    ('UpdateWhatsAppFlowAssets', '-'): 'update-whatsapp-flow-assets',
+    (
+        'UpdateLinkedWhatsAppBusinessAccountPhoneNumber',
+        '_',
+    ): 'update_linked_whatsapp_business_account_phone_number',
+    (
+        'UpdateLinkedWhatsAppBusinessAccountPhoneNumber',
+        '-',
+    ): 'update-linked-whatsapp-business-account-phone-number',
     ('UpdateWhatsAppMessageTemplate', '_'): 'update_whatsapp_message_template',
     ('UpdateWhatsAppMessageTemplate', '-'): 'update-whatsapp-message-template',
+    ('UpdateWhatsAppUsername', '_'): 'update_whatsapp_username',
+    ('UpdateWhatsAppUsername', '-'): 'update-whatsapp-username',
 }
 ScalarTypes = ('string', 'integer', 'boolean', 'timestamp', 'float', 'double')
 
