@@ -10,6 +10,7 @@
 # distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF
 # ANY KIND, either express or implied. See the License for the specific
 # language governing permissions and limitations under the License.
+from botocore.exceptions import InvalidRegionError
 from botocore.stub import Stubber
 from tests import BaseSessionTest, ClientHTTPStubber
 
@@ -77,6 +78,17 @@ class TestRDSPresignUrlInjection(BaseSessionTest):
             )
             sent_request = self.http_stubber.requests[0]
             self.assert_presigned_url_injected_in_request(sent_request.body)
+
+    def test_copy_snapshot_rejects_invalid_source_region(self):
+        params = {
+            'SourceDBSnapshotIdentifier': 'source-db',
+            'TargetDBSnapshotIdentifier': 'target-db',
+            'SourceRegion': 'attacker.example.org/x',
+        }
+        with self.http_stubber:
+            with self.assertRaises(InvalidRegionError):
+                self.client.copy_db_snapshot(**params)
+        self.assertEqual(len(self.http_stubber.requests), 0)
 
 
 class TestRDS(BaseSessionTest):

@@ -56,6 +56,7 @@ from botocore.docs.utils import (
 from botocore.endpoint_provider import VALID_HOST_LABEL_RE
 from botocore.exceptions import (
     AliasConflictParameterError,
+    InvalidRegionError,
     MissingServiceIdError,  # noqa: F401
     ParamValidationError,
     UnsupportedTLSVersionWarning,
@@ -77,6 +78,7 @@ from botocore.utils import (
     is_global_accesspoint,  # noqa: F401
     percent_encode,
     switch_host_with_param,
+    validate_region_name,
 )
 
 logger = logging.getLogger(__name__)
@@ -504,9 +506,18 @@ def _quote_source_header(value):
         return percent_encode(first, safe=SAFE_CHARS + '/') + version_id
 
 
+def _validate_cross_region_source_region(source_region):
+    # The source region is substituted into the request URL, so it must
+    # be a single valid region name before it is used to build a URL.
+    if not isinstance(source_region, str) or not source_region:
+        raise InvalidRegionError(region_name=source_region)
+    validate_region_name(source_region)
+
+
 def _get_cross_region_presigned_url(
     request_signer, request_dict, model, source_region, destination_region
 ):
+    _validate_cross_region_source_region(source_region)
     # The better way to do this is to actually get the
     # endpoint_resolver and get the endpoint_url given the
     # source region.  In this specific case, we know that

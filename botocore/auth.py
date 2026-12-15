@@ -42,6 +42,7 @@ from botocore.exceptions import (
     NoAuthTokenError,
     NoCredentialsError,
     UnknownSignatureVersionError,
+    UnseekableStreamError,
     UnsupportedSignatureVersionError,
 )
 from botocore.utils import (
@@ -355,6 +356,10 @@ class SigV4Auth(BaseSigner):
             request_body.seek(position)
             return hex_checksum
         elif request_body:
+            if hasattr(request_body, 'read'):
+                # Hashing reads the stream, so it must be rewound before
+                # the request is sent.
+                raise UnseekableStreamError(stream_object=request_body)
             # The request serialization has ensured that
             # request.body is a bytes() type.
             return sha256(request_body).hexdigest()
@@ -468,7 +473,8 @@ class SigV4Auth(BaseSigner):
         if not request.context.get('payload_signing_enabled', True):
             if 'X-Amz-Content-SHA256' in request.headers:
                 del request.headers['X-Amz-Content-SHA256']
-            request.headers['X-Amz-Content-SHA256'] = UNSIGNED_PAYLOAD
+            if not self._should_sha256_sign_payload(request):
+                request.headers['X-Amz-Content-SHA256'] = UNSIGNED_PAYLOAD
 
     def _set_necessary_date_headers(self, request):
         # The spec allows for either the Date _or_ the X-Amz-Date value to be
@@ -1048,6 +1054,10 @@ class HmacV1QueryAuth(HmacV1Auth):
     """
 
     DEFAULT_EXPIRES = 3600
+    _SSEC_HEADER_PREFIXES = (
+        'x-amz-server-side-encryption-customer-',
+        'x-amz-copy-source-server-side-encryption-customer-',
+    )
 
     def __init__(self, credentials, expires=DEFAULT_EXPIRES):
         self.credentials = credentials
@@ -1067,6 +1077,10 @@ class HmacV1QueryAuth(HmacV1Auth):
             # Date header.
             if header_key == 'Date':
                 query_dict['Expires'] = request.headers['Date']
+            # SSE-C headers are not added to the query string. They are
+            # still signed and must be sent as request headers.
+            elif lk.startswith(self._SSEC_HEADER_PREFIXES):
+                continue
             # We only want to include relevant headers in the query string.
             # These can be anything that starts with x-amz, is Content-MD5,
             # or is Content-Type.

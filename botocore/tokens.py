@@ -25,6 +25,8 @@ from botocore.compat import total_seconds
 from botocore.config import Config
 from botocore.exceptions import (
     ClientError,
+    ConnectionError,
+    HTTPClientError,
     InvalidConfigError,
     TokenRetrievalError,
     UnknownTokenProviderError,
@@ -35,7 +37,6 @@ from botocore.utils import (
     SSOTokenLoader,
     create_nested_client,
     get_token_from_environment,
-    load_config_file_profiles,
 )
 
 logger = logging.getLogger(__name__)
@@ -89,6 +90,12 @@ class DeferredRefreshableToken:
 
     def get_frozen_token(self):
         self._refresh()
+        # Throttling can skip refresh, so check expiration before returning.
+        if self._is_expired():
+            raise TokenRetrievalError(
+                provider=self.method,
+                error_msg="Token has expired and refresh failed",
+            )
         return self._frozen_token
 
     def _refresh(self):
@@ -326,18 +333,11 @@ class SSOTokenProvider:
         }
 
     def _sso_session_in_credential_daemon(self, profile_config):
-        if not (
-            "daemon_credential" in profile_config
+        return (
+            "credential_daemon" in profile_config
             and "sso_account_id" in profile_config
             and "sso_role_name" in profile_config
-        ):
-            return False
-        # daemon_credential is only honored in the shared config file.
-        config_file_profiles = load_config_file_profiles(
-            self._session.get_config_variable("config_file")
         )
-        file_profile = config_file_profiles.get(self._profile_name, {})
-        return "daemon_credential" in file_profile
 
     @CachedProperty
     def _sso_config(self):
@@ -394,7 +394,8 @@ class SSOTokenProvider:
 
         try:
             return self._attempt_create_token(token)
-        except ClientError:
+        except (ClientError, ConnectionError, HTTPClientError):
+            # The cached token may still be valid even if refresh fails.
             logger.warning("SSO token refresh attempt failed", exc_info=True)
             return None
 

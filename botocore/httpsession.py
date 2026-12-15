@@ -516,7 +516,10 @@ class URLLib3Session:
                 preload_content=False,
                 decode_content=False,
                 chunked=self._chunked(request.headers),
-                enforce_content_length=False,
+                # StreamingBody validates Content-Length for streamed
+                # responses. Non-streamed bodies are read below, so let
+                # urllib3 raise on a short body and make it retryable.
+                enforce_content_length=not request.stream_output,
                 **extra_kwargs,
             )
 

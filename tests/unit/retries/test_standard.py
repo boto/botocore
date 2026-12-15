@@ -87,6 +87,24 @@ RETRYABLE_TRANSIENT_ERRORS = [
     (400, None, False),
 ]
 
+INVALID_CREDENTIAL_ERRORS = [
+    # From the spec's "Invalid Credential Errors" section.
+    # Status codes are included for completeness but aren't used here.
+    # StatusCode, Error, Retryable?
+    (400, 'ExpiredToken', True),
+    (401, 'ExpiredToken', True),
+    (403, 'ExpiredToken', True),
+    (400, 'ExpiredTokenException', True),
+    (401, 'ExpiredTokenException', True),
+    (403, 'ExpiredTokenException', True),
+    # Negative cases to verify error codes are matched exactly.
+    (400, 'InvalidToken', False),
+    (403, 'InvalidToken', False),
+    (400, 'InvalidTokenException', False),
+    (400, 'AccessDenied', False),
+    (403, 'AccessDenied', False),
+]
+
 
 # These tests are intended to be paired with the
 # SERVICE_DESCRIPTION_WITH_RETRIES definition.
@@ -179,6 +197,45 @@ def test_can_detect_retryable_throttled_errors(case):
     _verify_retryable(throttled_checker, None, *case)
 
 
+@pytest.mark.parametrize('case', INVALID_CREDENTIAL_ERRORS)
+def test_can_detect_invalid_credential_errors(case):
+    checker = standard.InvalidCredentialRetryableChecker()
+    _verify_retryable(checker, None, *case)
+
+
+@pytest.mark.parametrize(
+    'error_code', ['ExpiredToken', 'ExpiredTokenException']
+)
+@pytest.mark.parametrize(
+    'status_code, is_retryable', [(400, False), (500, True)]
+)
+def test_modeled_credential_errors_do_not_override_other_retries(
+    error_code, status_code, is_retryable
+):
+    service = model.ServiceModel(
+        {
+            'shapes': {
+                'ExpiredInputToken': {
+                    'type': 'structure',
+                    'exception': True,
+                    'error': {'code': error_code},
+                }
+            }
+        },
+        service_name='my-service',
+    )
+    operation_model = model.OperationModel(
+        {'errors': [{'shape': 'ExpiredInputToken'}]}, service
+    )
+    _verify_retryable(
+        standard.StandardRetryConditions(),
+        operation_model,
+        status_code,
+        error_code,
+        is_retryable,
+    )
+
+
 @pytest.mark.parametrize('case', RETRYABLE_THROTTLING_STATUS_CODES)
 def test_can_detect_throttling_status_codes(case):
     status_code_checker = standard.ThrottlingStatusCodeChecker()
@@ -245,6 +302,7 @@ def test_can_detect_modeled_retryable_errors(case):
         case
         for case in RETRYABLE_TRANSIENT_ERRORS
         + RETRYABLE_THROTTLED_RESPONSES
+        + INVALID_CREDENTIAL_ERRORS
         + RETRYABLE_THROTTLING_STATUS_CODES
         + RETRYABLE_MODELED_ERRORS
         if case[2]
@@ -1031,6 +1089,51 @@ class TestServiceSpecificRetries:
 
         assert result is False
         retry_quota.acquire_retry_quota.assert_called_once()
+        mock_sleep.assert_called_once_with(0.05)
+
+    @pytest.mark.parametrize(
+        'service_name, operation_name',
+        [
+            ('sqs', 'ReceiveMessage'),
+            ('sfn', 'GetActivityTask'),
+            ('swf', 'PollForActivityTask'),
+            ('swf', 'PollForDecisionTask'),
+            ('kinesis', 'ReceiveQueueRecords'),
+            ('kinesis', 'ReceiveDeadLetterQueueRecords'),
+        ],
+    )
+    def test_long_polling_operations_backoff_when_token_empty(
+        self, service_name, operation_name
+    ):
+        mock_sleep = mock.Mock()
+        retry_policy = mock.Mock(spec=standard.RetryPolicy)
+        retry_policy.should_retry.return_value = True
+        retry_policy.compute_retry_delay.return_value = 0.05
+
+        retry_quota = mock.Mock(spec=standard.RetryQuotaChecker)
+        retry_quota.acquire_retry_quota.return_value = False
+
+        handler = standard.RetryHandler(
+            retry_policy=retry_policy,
+            retry_event_adapter=standard.RetryEventAdapter(),
+            retry_quota=retry_quota,
+            service_name=service_name,
+            sleep=mock_sleep,
+        )
+
+        context = self._make_retry_context(attempt=1, status_code=500)
+        context.operation_model = mock.Mock()
+        context.operation_model.name = operation_name
+
+        result = handler.needs_retry(
+            response=(context.http_response, {}),
+            attempts=1,
+            caught_exception=None,
+            request_dict={'context': {}},
+            operation=context.operation_model,
+        )
+
+        assert result is False
         mock_sleep.assert_called_once_with(0.05)
 
     def test_non_long_polling_operation_does_not_sleep_when_quota_exhausted(
