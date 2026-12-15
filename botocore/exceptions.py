@@ -753,8 +753,17 @@ class CredentialDaemonError(CredentialRetrievalError):
         self.code = kwargs.get('code')
 
 
+class CredentialDaemonNonRecoverableError(
+    CredentialDaemonError, RefreshNonRecoverableError
+):
+    """A credential daemon error that retrying won't fix, such as
+    ``REAUTH_REQUIRED``. A refresh that fails with it raises it at once
+    instead of using the cached credentials.
+    """
+
+
 class CredentialDaemonInvalidConfigError(
-    CredentialDaemonError, InvalidConfigError
+    CredentialDaemonError, InvalidConfigError, RefreshNonRecoverableError
 ):
     """Invalid configuration for the credential daemon provider."""
 

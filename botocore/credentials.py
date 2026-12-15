@@ -48,6 +48,7 @@ from botocore.exceptions import (
     ConfigNotFound,
     CredentialDaemonError,
     CredentialDaemonInvalidConfigError,
+    CredentialDaemonNonRecoverableError,
     CredentialRetrievalError,
     InfiniteLoopConfigError,
     InvalidConfigError,
@@ -3449,6 +3450,10 @@ class CredentialDaemonProvider(CredentialProvider):
     _MAX_REPLY_LINE_BYTES = 64000
     _RECV_SIZE = 4096
     _MAX_REPORTED_VALUE_LENGTH = 64
+    # As in LoginProvider: no credentials object holds the error cache until
+    # the first fetch succeeds, so a non-recoverable error is cached here.
+    _cached_load_error = None
+    _cached_load_error_expires_at = None
 
     def __init__(
         self,
@@ -3507,12 +3512,35 @@ class CredentialDaemonProvider(CredentialProvider):
             params['account_id'] = profile['sso_account_id']
             params['role_name'] = profile['sso_role_name']
 
-        metadata = self._fetch(params)
-        return RefreshableCredentials.create_from_metadata(
-            metadata,
+        if (
+            self._cached_load_error is not None
+            and _local_now() < self._cached_load_error_expires_at
+        ):
+            raise self._cached_load_error
+        try:
+            metadata = self._fetch(params)
+        except CredentialDaemonError as e:
+            # RefreshNonRecoverableError is a marker, not an exception, so it
+            # can't be caught directly.
+            if isinstance(e, RefreshNonRecoverableError):
+                self._cache_load_error(e)
+            raise
+        return _ResilientRefreshableCredentials(
+            access_key=metadata['access_key'],
+            secret_key=metadata['secret_key'],
+            token=metadata['token'],
+            expiry_time=_parse_if_needed(metadata['expiry_time']),
+            account_id=metadata['account_id'],
             refresh_using=lambda: self._fetch(params),
             method=self.METHOD,
+            time_fetcher=_local_now,
         )
+
+    def _cache_load_error(self, error):
+        self._cached_load_error_expires_at = _local_now() + datetime.timedelta(
+            seconds=_nonrecoverable_error_cache_ttl()
+        )
+        self._cached_load_error = error
 
     def _validate_name(self, name):
         if not isinstance(name, str) or not self._NAME_REGEX.fullmatch(name):
@@ -3565,7 +3593,7 @@ class CredentialDaemonProvider(CredentialProvider):
     def _fetch(self, params):
         register_feature_id('CREDENTIAL_DAEMON')
         if os.name == 'nt' or not hasattr(socket, 'AF_UNIX'):
-            raise CredentialDaemonError(
+            raise CredentialDaemonNonRecoverableError(
                 code='UNSUPPORTED_PLATFORM',
                 error_msg=(
                     'The credential daemon is not supported on this '
@@ -3728,7 +3756,7 @@ class CredentialDaemonProvider(CredentialProvider):
                 )
         detail = f' The credential daemon said: {message}' if message else ''
         if daemon_code == 'REAUTH_REQUIRED':
-            return CredentialDaemonError(
+            return CredentialDaemonNonRecoverableError(
                 code='REAUTH_REQUIRED',
                 error_msg=(
                     f'The credential "{name}" needs you to sign in again.'
@@ -3736,7 +3764,7 @@ class CredentialDaemonProvider(CredentialProvider):
                 ),
             )
         if daemon_code == 'CREDENTIAL_NOT_FOUND':
-            return CredentialDaemonError(
+            return CredentialDaemonNonRecoverableError(
                 code='CREDENTIAL_NOT_FOUND',
                 error_msg=(
                     f'The credential daemon has no credential named '
@@ -3764,7 +3792,7 @@ class CredentialDaemonProvider(CredentialProvider):
         if not isinstance(material_type, str):
             raise self._protocol_error('result.material.type is not a string')
         if material_type != 'session_credentials':
-            raise CredentialDaemonError(
+            raise CredentialDaemonNonRecoverableError(
                 code='UNSUPPORTED_MATERIAL',
                 error_msg=(
                     'The credential daemon returned credential material of '

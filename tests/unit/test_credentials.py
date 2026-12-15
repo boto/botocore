@@ -12,6 +12,7 @@
 # ANY KIND, either express or implied. See the License for the specific
 # language governing permissions and limitations under the License.
 import base64
+import contextlib
 import errno
 import logging
 import os
@@ -37,6 +38,7 @@ import botocore.session
 from botocore import credentials
 from botocore.awsrequest import AWSResponse
 from botocore.compat import json
+from botocore.config import Config
 from botocore.configprovider import ConfigValueStore
 from botocore.credentials import (
     AssumeRoleProvider,
@@ -59,6 +61,7 @@ from botocore.exceptions import (
     ClientError,
     CredentialDaemonError,
     CredentialDaemonInvalidConfigError,
+    CredentialDaemonNonRecoverableError,
     EndpointConnectionError,
     InvalidConfigError,
     LoginError,
@@ -80,6 +83,7 @@ from botocore.utils import (
 )
 from tests import (
     BaseEnvVar,
+    ClientHTTPStubber,
     IntegerRefresher,
     RawResponse,
     mock,
@@ -6350,23 +6354,18 @@ class TestCredentialDaemonProvider:
         assert error.code == 'UNSUPPORTED_PLATFORM'
         assert daemon.connections == 0
 
-    def test_reauth_required_during_advisory_refresh_keeps_credentials(
-        self, make_daemon
+    # Credentials that last 20 minutes or less have an advisory refresh
+    # window of 5 minutes and a mandatory one of 1 minute.
+    @pytest.mark.parametrize(
+        'expires_in',
+        [timedelta(minutes=4), timedelta(seconds=30)],
+        ids=['advisory', 'mandatory'],
+    )
+    def test_reauth_required_during_refresh_raises(
+        self, make_daemon, expires_in
     ):
         result = _daemon_result()
-        result['expires_at'] = _daemon_expires_at(timedelta(minutes=12))
-        replies = [_daemon_reply(result), _daemon_error('REAUTH_REQUIRED')]
-        daemon = make_daemon(reply=lambda line: replies.pop(0))
-        creds = _daemon_provider(_sock_env(daemon)).load()
-        frozen = creds.get_frozen_credentials()
-        assert frozen.access_key == 'ASIADAEMON'
-        assert daemon.connections == 2
-
-    def test_reauth_required_during_mandatory_refresh_raises(
-        self, make_daemon
-    ):
-        result = _daemon_result()
-        result['expires_at'] = _daemon_expires_at(timedelta(minutes=5))
+        result['expires_at'] = _daemon_expires_at(expires_in)
         replies = [_daemon_reply(result), _daemon_error('REAUTH_REQUIRED')]
         daemon = make_daemon(reply=lambda line: replies.pop(0))
         creds = _daemon_provider(_sock_env(daemon)).load()
@@ -6375,11 +6374,16 @@ class TestCredentialDaemonProvider:
         assert exc_info.value.code == 'REAUTH_REQUIRED'
         assert daemon.connections == 2
 
-    def test_not_running_during_advisory_refresh_keeps_credentials(
-        self, make_daemon
+    @pytest.mark.parametrize(
+        'expires_in',
+        [timedelta(minutes=4), timedelta(seconds=30)],
+        ids=['advisory', 'mandatory'],
+    )
+    def test_not_running_during_refresh_keeps_credentials(
+        self, make_daemon, expires_in
     ):
         result = _daemon_result()
-        result['expires_at'] = _daemon_expires_at(timedelta(minutes=12))
+        result['expires_at'] = _daemon_expires_at(expires_in)
         daemon = make_daemon(reply=_daemon_reply(result))
         creds = _daemon_provider(_sock_env(daemon)).load()
         daemon.stop()
@@ -6387,15 +6391,13 @@ class TestCredentialDaemonProvider:
         frozen = creds.get_frozen_credentials()
         assert frozen.access_key == 'ASIADAEMON'
 
-    def test_not_running_during_mandatory_refresh_raises(self, make_daemon):
+    def test_no_refresh_outside_the_advisory_window(self, make_daemon):
         result = _daemon_result()
-        result['expires_at'] = _daemon_expires_at(timedelta(minutes=5))
+        result['expires_at'] = _daemon_expires_at(timedelta(minutes=12))
         daemon = make_daemon(reply=_daemon_reply(result))
         creds = _daemon_provider(_sock_env(daemon)).load()
-        daemon.stop()
-        with pytest.raises(CredentialDaemonError) as exc_info:
-            creds.get_frozen_credentials()
-        assert exc_info.value.code == 'NOT_RUNNING'
+        assert creds.get_frozen_credentials().access_key == 'ASIADAEMON'
+        assert daemon.connections == 1
 
     def test_expired_credentials_returned_as_received(self, make_daemon):
         result = _daemon_result()
@@ -6437,10 +6439,6 @@ def _daemon_case_params():
         if applies_to is not None and 'python' not in applies_to:
             marks = pytest.mark.skip(
                 reason=f'applies only to {", ".join(applies_to)}'
-            )
-        elif case.get('requiresCredentialRefresh'):
-            marks = pytest.mark.xfail(
-                strict=True, reason='needs credential refresh support'
             )
         params.append(pytest.param(case, id=case['id'], marks=marks))
     return params
@@ -6583,6 +6581,8 @@ def _freeze_credential_clock(monkeypatch, now):
     for cls in (
         credentials.RefreshableCredentials,
         credentials.DeferredRefreshableCredentials,
+        credentials._ResilientRefreshableCredentials,
+        credentials._DeferredResilientRefreshableCredentials,
     ):
         defaults = tuple(
             fetcher if value is original else value
@@ -6594,8 +6594,6 @@ def _freeze_credential_clock(monkeypatch, now):
 @_skip_daemon_tests_on_windows
 @pytest.mark.parametrize('case', _daemon_case_params())
 def test_credential_daemon_case(case, daemon_dir, monkeypatch):
-    if 'invalidatedAccessKeyId' in case:
-        pytest.fail('botocore has no Invalidate()')
     layout = DaemonCaseLayout(daemon_dir, case)
     with open(layout.environ['AWS_CONFIG_FILE'], 'w') as f:
         f.write(case['configContents'])
@@ -6650,13 +6648,42 @@ def test_credential_daemon_case(case, daemon_dir, monkeypatch):
             daemon.stop()
 
 
+@contextlib.contextmanager
+def _seeded_first_daemon_fetch(access_key):
+    """The first fetch returns cached credentials with ``access_key``
+    without calling the daemon; later fetches call it."""
+    fetch = CredentialDaemonProvider._fetch
+    seeded = []
+
+    def fetch_after_the_seed(self, params):
+        if seeded:
+            return fetch(self, params)
+        seeded.append(access_key)
+        return {
+            'access_key': access_key,
+            'secret_key': 'seed-secret',
+            'token': 'seed-token',
+            'expiry_time': (
+                _DAEMON_CASES_NOW + timedelta(hours=1)
+            ).isoformat(),
+            'account_id': None,
+        }
+
+    with mock.patch.object(
+        CredentialDaemonProvider, '_fetch', fetch_after_the_seed
+    ):
+        yield
+
+
 def _run_daemon_case(case, layout, daemons):
     outcome = case['outcome']
     next_key = case.get('nextProvider', {}).get('accessKeyId', 'AKIDNEXT')
     next_creds = Credentials(next_key, 'next-secret', method='iam-role')
     sent = []
     creds = frozen = error = None
+    rejected = case.get('invalidatedAccessKeyId')
     with (
+        contextlib.ExitStack() as stack,
         mock.patch.dict(os.environ, layout.environ, clear=True),
         mock.patch.object(
             credentials.InstanceMetadataProvider,
@@ -6670,12 +6697,26 @@ def _run_daemon_case(case, layout, daemons):
     ):
         profile = case['profile'] if case.get('explicitProfile') else None
         session = Session(profile=profile)
+        if rejected is not None:
+            stack.enter_context(_seeded_first_daemon_fetch(rejected))
         try:
             client = session.create_client('sts', region_name='us-east-1')
             if 'featureIds' in outcome:
                 client.get_caller_identity()
             creds = session.get_credentials()
-            frozen = creds.get_frozen_credentials()
+            if rejected is not None:
+                # What the client does when a service replies ExpiredToken.
+                assert creds.get_frozen_credentials().access_key == rejected
+                credentials.invalidate_rejected_credentials(
+                    creds, 'ExpiredToken', None, rejected
+                )
+                frozen = creds.get_frozen_credentials()
+            else:
+                # What the provider returned: an eager provider's first
+                # fetch, without the refresh a first use may start.
+                frozen = getattr(creds, '_frozen_credentials', None)
+                if frozen is None:
+                    frozen = creds.get_frozen_credentials()
         except Exception as e:
             error = e
 
@@ -6703,8 +6744,6 @@ def _run_daemon_case(case, layout, daemons):
         if kind == 'ssoConfig':
             assert not isinstance(error, CredentialDaemonError), repr(error)
             assert isinstance(error, botocore.exceptions.BotoCoreError)
-        elif kind == 'refreshFailed':
-            assert getattr(error, 'code', None) is None, repr(error)
         else:
             assert isinstance(error, CredentialDaemonError), repr(error)
             assert error.code == outcome['errorCode']
@@ -6734,6 +6773,11 @@ def _run_daemon_case(case, layout, daemons):
         assert frozen.access_key == _DAEMON_CASES_ROLE_KEY
     if 'accessKeyId' in outcome:
         assert frozen.access_key == outcome['accessKeyId']
+    if rejected is not None and outcome.get('accessKeyId') == rejected:
+        # The daemon sent the rejected key again: a failed refresh that
+        # keeps the cached copy and backs off.
+        assert frozen.secret_key == 'seed-secret'
+        assert creds._in_refresh_backoff()
     if 'secretAccessKey' in outcome:
         assert frozen.secret_key == outcome['secretAccessKey']
     if 'sessionToken' in outcome:
@@ -6755,6 +6799,9 @@ def _run_daemon_case(case, layout, daemons):
     [
         CredentialDaemonError(code='NOT_RUNNING', error_msg='down'),
         CredentialDaemonInvalidConfigError(error_msg='bad name'),
+        CredentialDaemonNonRecoverableError(
+            code='REAUTH_REQUIRED', error_msg='sign in'
+        ),
     ],
 )
 def test_credential_daemon_errors_pickle(error):
@@ -6773,6 +6820,67 @@ def test_credential_daemon_error_codes_and_classes():
     assert str(config_error) == 'bad name'
     assert isinstance(config_error, CredentialDaemonError)
     assert isinstance(config_error, InvalidConfigError)
+    assert isinstance(config_error, RefreshNonRecoverableError)
+    assert not isinstance(error, RefreshNonRecoverableError)
+
+
+@_skip_daemon_tests_on_windows
+@pytest.mark.parametrize(
+    'reply,code,non_recoverable',
+    [
+        (_daemon_error('REAUTH_REQUIRED'), 'REAUTH_REQUIRED', True),
+        (_daemon_error('CREDENTIAL_NOT_FOUND'), 'CREDENTIAL_NOT_FOUND', True),
+        (
+            _daemon_reply(result=_daemon_result(type='bearer_token')),
+            'UNSUPPORTED_MATERIAL',
+            True,
+        ),
+        (_daemon_error('BUSY'), 'REQUEST_REJECTED', False),
+        (b'not json\n', 'PROTOCOL_ERROR', False),
+    ],
+)
+def test_credential_daemon_errors_recoverable_or_not(
+    make_daemon, reply, code, non_recoverable
+):
+    daemon = make_daemon(reply=reply)
+    error = _load_error(_daemon_provider(_sock_env(daemon)))
+    assert error.code == code
+    assert isinstance(error, RefreshNonRecoverableError) is non_recoverable
+
+
+@_skip_daemon_tests_on_windows
+def test_credential_daemon_non_recoverable_load_error_is_cached(
+    make_daemon, monkeypatch
+):
+    clock = CredentialRefreshClock()
+    monkeypatch.setattr(credentials, '_local_now', clock)
+    daemon = make_daemon(reply=_daemon_error('REAUTH_REQUIRED'))
+    provider = _daemon_provider(_sock_env(daemon))
+    with mock.patch('botocore.credentials.random.uniform', return_value=5):
+        first = _load_error(provider)
+        clock.advance(4)
+        assert _load_error(provider) is first
+        assert len(daemon.requests) == 1
+        clock.advance(2)
+        _load_error(provider)
+    assert len(daemon.requests) == 2
+
+
+def test_credential_daemon_not_running_is_recoverable(daemon_dir):
+    environ = {
+        'AWS_CREDENTIAL_DAEMON_SOCKET': os.path.join(daemon_dir, 'none.sock')
+    }
+    error = _load_error(_daemon_provider(environ))
+    assert error.code == 'NOT_RUNNING'
+    assert not isinstance(error, RefreshNonRecoverableError)
+
+
+def test_credential_daemon_unsupported_platform_is_non_recoverable():
+    provider = _daemon_provider({})
+    with mock.patch('botocore.credentials.os.name', 'nt'):
+        error = _load_error(provider)
+    assert error.code == 'UNSUPPORTED_PLATFORM'
+    assert isinstance(error, RefreshNonRecoverableError)
 
 
 @_skip_daemon_tests_on_windows
@@ -6844,6 +6952,36 @@ class TestCredentialDaemonSession:
         assert json.loads(self.daemon.requests[0])['params'] == {
             'credential': 'dev'
         }
+
+    @pytest.mark.parametrize('code', ['ExpiredToken', 'ExpiredTokenException'])
+    def test_expired_token_retry_uses_new_daemon_credentials(self, code):
+        self.write_files(
+            '[profile dev]\ncredential_daemon = dev\nregion = us-west-2\n', ''
+        )
+        self.daemon.reply = lambda line: _daemon_reply(
+            result=_daemon_result(
+                access_key_id=f'ASIADAEMON{len(self.daemon.requests)}'
+            )
+        )
+        client = Session(profile='dev').create_client(
+            'dynamodb',
+            config=Config(retries={'mode': 'standard', 'max_attempts': 2}),
+        )
+        with ClientHTTPStubber(client) as http_stubber:
+            http_stubber.add_response(
+                status=400,
+                body=json.dumps(
+                    {'__type': code, 'message': 'expired'}
+                ).encode(),
+            )
+            http_stubber.add_response(status=200, body=b'{"TableNames":[]}')
+            response = client.list_tables()
+
+        assert response['ResponseMetadata']['RetryAttempts'] == 1
+        assert len(self.daemon.requests) == 2
+        first, retry = http_stubber.requests
+        assert b'Credential=ASIADAEMON1/' in first.headers['Authorization']
+        assert b'Credential=ASIADAEMON2/' in retry.headers['Authorization']
 
     def test_credentials_file_value_wins_over_config_file(self):
         self.write_files(
@@ -8911,3 +9049,238 @@ class TestCredentialRefreshConcurrency:
         )
         assert waiting_thread.frozen_credentials.access_key == 'NEW-ACCESS'
         assert refresher.call_count == 1
+
+
+# The credential refresh test cases, with the credential daemon as the
+# source. The non-recoverable errors are each one a daemon reply can cause.
+_DAEMON_NON_RECOVERABLE_CODES = (
+    'REAUTH_REQUIRED',
+    'CREDENTIAL_NOT_FOUND',
+    'UNSUPPORTED_MATERIAL',
+)
+_DAEMON_REFRESH_SEED_EXPIRES_IN = {
+    'valid': timedelta(minutes=20),
+    'advisory': timedelta(minutes=4),
+    'mandatory': timedelta(seconds=30),
+    'expired': timedelta(seconds=-30),
+}
+
+
+class DaemonRefreshLifecycleHarness:
+    """Runs a credential refresh test case against a fake daemon.
+
+    ``error`` is a socket nothing listens on (NOT_RUNNING),
+    ``nonRecoverableError`` is ``non_recoverable_code``, and
+    ``staleCredentials`` is a reply whose ``expires_at`` is in the past.
+    """
+
+    def __init__(self, test_case, non_recoverable_code, make_daemon):
+        self._test_case = test_case
+        self._non_recoverable_code = non_recoverable_code
+        self._clock = CredentialRefreshClock()
+        self._refresh_backoff_seconds = test_case['given'].get(
+            'refreshBackoffSeconds', 75
+        )
+        self._response = None
+        self._lifetime_seconds = 3600
+        self._daemon = make_daemon(reply=self._reply)
+        self._dead_socket = os.path.join(
+            os.path.dirname(self._daemon.path), 'not-running.sock'
+        )
+        self._environ = {}
+        self._provider = _daemon_provider(self._environ)
+        self._fetch_count = 0
+        fetch = self._provider._fetch
+
+        def counting_fetch(params):
+            self._fetch_count += 1
+            return fetch(params)
+
+        self._provider._fetch = counting_fetch
+        self._creds = None
+
+    def start(self):
+        if self._test_case['given']['cachedCredentials'] != 'none':
+            self._arm({'response': 'seed'})
+            self._creds = self._provider.load()
+            self._response = None
+
+    @property
+    def clock(self):
+        return self._clock
+
+    def uniform_random(self, low, high):
+        if low == 60 and 90 <= high <= 600:
+            assert low <= self._refresh_backoff_seconds <= high
+            return self._refresh_backoff_seconds
+        if (low, high) == (1, 5):
+            return 5
+        raise AssertionError(
+            f"Unexpected random.uniform call with bounds {(low, high)}"
+        )
+
+    def run_step(self, step):
+        step_type = step['type']
+        if step_type == 'advanceTime':
+            self._clock.advance(step['seconds'])
+            return None
+        if step_type == 'invalidate':
+            # What the client does when a service replies ExpiredToken.
+            if self._creds is not None:
+                credentials.invalidate_rejected_credentials(
+                    self._creds,
+                    'ExpiredToken',
+                    None,
+                    step['rejectedAccessKeyId'],
+                )
+            return None
+        if step_type != 'getCredentials':
+            raise AssertionError(f"Unknown step type: {step_type}")
+
+        self._arm(step)
+        rate_limited = self._creds is not None and bool(
+            self._creds._in_refresh_backoff()
+        )
+        previous_access_key = self._current_access_key()
+        fetch_count = self._fetch_count
+        try:
+            if self._creds is None:
+                # The provider fetches in load(); what it got is the result.
+                self._creds = self._provider.load()
+                frozen = self._creds._frozen_credentials
+            else:
+                frozen = self._creds.get_frozen_credentials()
+        except CredentialDaemonError as error:
+            return {
+                'result': self._result_from_error(
+                    error, previous_access_key is not None
+                ),
+                'sourceContacted': self._fetch_count != fetch_count,
+                'rateLimited': rate_limited,
+            }
+        finally:
+            self._response = None
+
+        result = 'cachedCredentials'
+        if previous_access_key != frozen.access_key:
+            result = 'newCredentials'
+        actual = {
+            'result': result,
+            'sourceContacted': self._fetch_count != fetch_count,
+            'rateLimited': rate_limited,
+        }
+        if result == 'newCredentials':
+            actual['advisoryWindowSeconds'] = (
+                self._creds._advisory_refresh_timeout
+            )
+        return actual
+
+    def _arm(self, step):
+        self._lifetime_seconds = step.get('lifetimeSeconds', 3600)
+        self._response = step.get('response')
+        socket_path = self._daemon.path
+        if self._response == 'error':
+            socket_path = self._dead_socket
+        elif self._response == 'nonRecoverableError':
+            self._response = self._non_recoverable_code
+        self._environ['AWS_CREDENTIAL_DAEMON_SOCKET'] = socket_path
+
+    def _reply(self, line):
+        response = self._response
+        if response is None:
+            raise AssertionError(
+                'Credential source was contacted unexpectedly'
+            )
+        if response in ('REAUTH_REQUIRED', 'CREDENTIAL_NOT_FOUND'):
+            return _daemon_error(response)
+        now = self._clock()
+        lifetime = timedelta(seconds=self._lifetime_seconds)
+        material = {}
+        if response == 'seed':
+            given = self._test_case['given']
+            material['access_key_id'] = given.get(
+                'accessKeyId', 'ORIGINAL-ACCESS'
+            )
+            expires_at = (
+                now
+                + _DAEMON_REFRESH_SEED_EXPIRES_IN[given['cachedCredentials']]
+            )
+        elif response == 'freshCredentials':
+            material['access_key_id'] = f'NEW-ACCESS-{self._fetch_count}'
+            expires_at = now + lifetime
+        elif response == 'staleCredentials':
+            material['access_key_id'] = f'STALE-ACCESS-{self._fetch_count}'
+            expires_at = now - timedelta(seconds=1)
+        elif response == 'sameCredentials':
+            material['access_key_id'] = self._current_access_key()
+            expires_at = now + lifetime
+        elif response == 'UNSUPPORTED_MATERIAL':
+            material['type'] = 'bearer_token'
+            expires_at = now + lifetime
+        else:
+            raise AssertionError(f"Unknown refresh response: {response}")
+        result = _daemon_result(**material)
+        result['expires_at'] = expires_at.strftime('%Y-%m-%dT%H:%M:%SZ')
+        return _daemon_reply(result=result)
+
+    def _current_access_key(self):
+        if self._creds is None or self._creds._frozen_credentials is None:
+            return None
+        return self._creds._frozen_credentials.access_key
+
+    def _result_from_error(self, error, had_cached_credentials):
+        if isinstance(error, RefreshNonRecoverableError):
+            assert error.code == self._non_recoverable_code
+            return 'nonRecoverableError'
+        if not had_cached_credentials:
+            assert error.code == 'NOT_RUNNING'
+            return 'noCredentialsError'
+        raise AssertionError(
+            f"Unexpected exception for modeled lifecycle case: {error!r}"
+        )
+
+
+def _daemon_refresh_case_params():
+    params = []
+    for test_case in _load_credential_refresh_lifecycle_cases():
+        uses_non_recoverable = any(
+            step.get('response') == 'nonRecoverableError'
+            for step in test_case['steps']
+        )
+        codes = _DAEMON_NON_RECOVERABLE_CODES if uses_non_recoverable else ()
+        if not codes:
+            params.append(pytest.param(test_case, None, id=test_case['id']))
+        for code in codes:
+            params.append(
+                pytest.param(test_case, code, id=f"{test_case['id']}[{code}]")
+            )
+    return params
+
+
+@_skip_daemon_tests_on_windows
+@pytest.mark.parametrize(
+    'test_case,non_recoverable_code', _daemon_refresh_case_params()
+)
+def test_credential_daemon_refresh_lifecycle(
+    test_case, non_recoverable_code, make_daemon, monkeypatch
+):
+    if 'configuredAdvisoryWindowSeconds' in test_case['given']:
+        pytest.skip(
+            "Botocore does not support customer configuration of refresh "
+            "windows."
+        )
+    harness = DaemonRefreshLifecycleHarness(
+        test_case, non_recoverable_code, make_daemon
+    )
+    monkeypatch.setattr(credentials, '_local_now', harness.clock)
+    harness.start()
+    with mock.patch(
+        'botocore.credentials.random.uniform',
+        side_effect=harness.uniform_random,
+    ):
+        for step in test_case['steps']:
+            actual = harness.run_step(step)
+            if actual is None:
+                continue
+            for key, expected in step['expected'].items():
+                assert actual[key] == expected, key
