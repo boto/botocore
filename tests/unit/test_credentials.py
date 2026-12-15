@@ -6047,6 +6047,40 @@ class TestCredentialDaemonProvider:
         assert error.code == 'NOT_RUNNING'
         assert 'call timeout of 0.5s' in str(error)
 
+    def test_eagain_connect_is_not_running_without_retry(self):
+        fake_socket = mock.Mock()
+        fake_socket.connect.side_effect = BlockingIOError(
+            errno.EAGAIN, 'Resource temporarily unavailable'
+        )
+        provider = _daemon_provider(
+            {'AWS_CREDENTIAL_DAEMON_SOCKET': '/tmp/x.sock'}
+        )
+        with mock.patch.object(
+            provider, '_create_socket', return_value=fake_socket
+        ) as create_socket:
+            error = _load_error(provider)
+        assert error.code == 'NOT_RUNNING'
+        assert 'Resource temporarily unavailable' in str(error)
+        assert create_socket.call_count == 1
+        assert fake_socket.connect.call_count == 1
+
+    def test_default_call_timeout_is_5_seconds(self):
+        fake_socket = mock.Mock()
+        fake_socket.recv.side_effect = TimeoutError('timed out')
+        provider = _daemon_provider(
+            {'AWS_CREDENTIAL_DAEMON_SOCKET': '/tmp/x.sock'}
+        )
+        with mock.patch.object(
+            provider, '_create_socket', return_value=fake_socket
+        ):
+            error = _load_error(provider)
+        assert error.code == 'NOT_RUNNING'
+        assert 'call timeout of 5s' in str(error)
+        # After the 1 s connect timeout, the rest of the 5 s call is left.
+        timeouts = [c.args[0] for c in fake_socket.settimeout.call_args_list]
+        assert timeouts[0] == 1.0
+        assert 4 < max(timeouts[1:]) <= 5
+
     def test_call_timeout(self, make_daemon):
         daemon = make_daemon(mode='hang')
         provider = _daemon_provider(_sock_env(daemon), call_timeout=0.3)
@@ -6148,6 +6182,9 @@ class TestCredentialDaemonProvider:
             _daemon_reply(result=_DAEMON_MARKER),
             _daemon_reply(result={'material': _DAEMON_MARKER}),
             _daemon_reply(result={'material': {'type': 5}}),
+            _daemon_reply(result={'material': {'type': ''}}),
+            _daemon_reply(result={'material': {'type': None}}),
+            _daemon_reply(result={'material': {}}),
         ],
         ids=[
             'not-utf8',
@@ -6165,6 +6202,9 @@ class TestCredentialDaemonProvider:
             'result-not-an-object',
             'material-not-an-object',
             'material-type-not-a-string',
+            'material-type-empty',
+            'material-type-null',
+            'material-type-missing',
         ],
     )
     def test_invalid_envelope(self, make_daemon, reply):
@@ -6172,6 +6212,15 @@ class TestCredentialDaemonProvider:
         error = _load_error(_daemon_provider(_sock_env(daemon)))
         assert error.code == 'PROTOCOL_ERROR'
         assert _DAEMON_MARKER not in str(error)
+
+    @pytest.mark.parametrize('value', ['', None], ids=['empty', 'null'])
+    def test_empty_material_type_is_missing(self, make_daemon, value):
+        result = _daemon_result()
+        result['material']['type'] = value
+        daemon = make_daemon(reply=_daemon_reply(result))
+        error = _load_error(_daemon_provider(_sock_env(daemon)))
+        assert error.code == 'PROTOCOL_ERROR'
+        assert 'result.material.type is missing' in str(error)
 
     @pytest.mark.parametrize(
         'field', ['access_key_id', 'secret_access_key', 'expires_at']
@@ -7120,6 +7169,18 @@ class TestCredentialDaemonSession:
         assert client is not None
         assert session.get_credentials().method == 'credential-daemon'
         assert session.get_auth_token() is None
+
+    def test_old_daemon_credential_key_is_ignored(self):
+        self.write_files(
+            '[profile dev]\ndaemon_credential = dev\n'
+            'aws_access_key_id = AKIDSTATIC\n'
+            'aws_secret_access_key = static-secret\n',
+            '',
+        )
+        creds = Session(profile='dev').get_credentials()
+        assert creds.method == 'config-file'
+        assert creds.get_frozen_credentials().access_key == 'AKIDSTATIC'
+        assert self.daemon.connections == 0
 
     def test_sso_session_in_daemon_falls_through_to_later_token_provider(
         self,

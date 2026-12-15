@@ -3789,6 +3789,8 @@ class CredentialDaemonProvider(CredentialProvider):
         if not isinstance(material, dict):
             raise self._protocol_error('result.material is not an object')
         material_type = material.get('type')
+        if material_type is None or material_type == '':
+            raise self._protocol_error('result.material.type is missing')
         if not isinstance(material_type, str):
             raise self._protocol_error('result.material.type is not a string')
         if material_type != 'session_credentials':
