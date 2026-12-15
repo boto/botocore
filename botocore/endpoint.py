@@ -163,11 +163,13 @@ class Endpoint:
         return ttl.strftime('%Y%m%dT%H%M%SZ')
 
     def _set_ttl(self, retries_context, read_timeout, success_response):
-        response_date_header = success_response[0].headers.get('Date')
+        last_response_date = retries_context.get('last_response_date')
         has_streaming_input = retries_context.get('has_streaming_input')
-        if response_date_header and not has_streaming_input:
+        if last_response_date and not has_streaming_input:
             try:
-                response_received_timestamp = get_current_datetime()
+                response_received_timestamp, response_date_header = (
+                    last_response_date
+                )
                 retries_context['ttl'] = self._calculate_ttl(
                     response_received_timestamp,
                     response_date_header,
@@ -185,7 +187,10 @@ class Endpoint:
         if 'invocation-id' not in retries_context:
             retries_context['invocation-id'] = str(uuid.uuid4())
 
-        if success_response:
+        # ttl informs the server how long the client intends to wait. This
+        # deadline is restarted for a retry, so the ttl must be updated.
+        retries_context.pop('ttl', None)
+        if 'last_response_date' in retries_context:
             read_timeout = context.get('read_timeout')
             if read_timeout is None:
                 read_timeout = context['client_config'].read_timeout
@@ -286,6 +291,15 @@ class Endpoint:
                 "Exception received when sending HTTP request.", exc_info=True
             )
             return (None, e)
+        # The receive time is taken here because the retry backoff sleeps
+        # before the next ttl is calculated.
+        response_date_header = http_response.headers.get('Date')
+        retries_context = context.get('retries')
+        if response_date_header and retries_context is not None:
+            retries_context['last_response_date'] = (
+                get_current_datetime(),
+                response_date_header,
+            )
         # This returns the http_response and the parsed_data.
         response_dict = convert_to_response_dict(
             http_response, operation_model

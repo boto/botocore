@@ -10,7 +10,9 @@
 # distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF
 # ANY KIND, either express or implied. See the License for the specific
 # language governing permissions and limitations under the License.
+import ctypes
 import datetime
+from array import array
 from io import BytesIO
 
 from dateutil.tz import tzutc
@@ -134,6 +136,27 @@ class TestStreamWrapper(unittest.TestCase):
         chunk = bytearray(b"")
         # Does not raise IncompleteReadError
         self.assertEqual(0, stream.readinto(chunk))
+
+    def test_streaming_body_readinto_zero_dim_memoryview(self):
+        body = BytesIO(b"abc")
+        stream = response.StreamingBody(body, content_length=3)
+        buffer = memoryview(ctypes.c_uint32())
+        self.assertEqual(3, stream.readinto(buffer))
+        self.assertEqual(0, stream.readinto(buffer))
+
+    def test_streaming_body_readinto_typed_array(self):
+        body = BytesIO(b"abc")
+        stream = response.StreamingBody(body, content_length=3)
+        buffer = array("I", [0, 0])
+        self.assertEqual(3, stream.readinto(buffer))
+        self.assertEqual(0, stream.readinto(buffer))
+
+    def test_streaming_body_readinto_zero_byte_multidimensional_buffer(self):
+        body = BytesIO(b"abc")
+        stream = response.StreamingBody(body, content_length=3)
+        buffer = memoryview((ctypes.c_uint8 * 0 * 2)())
+        # Does not raise IncompleteReadError
+        self.assertEqual(0, stream.readinto(buffer))
 
     def test_streaming_body_readinto_catches_urllib3_read_timeout(self):
         class TimeoutBody:

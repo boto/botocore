@@ -14,6 +14,7 @@
 # language governing permissions and limitations under the License.
 import base64
 import datetime
+import hashlib
 import io
 import json
 import time
@@ -22,6 +23,7 @@ import botocore.auth
 import botocore.credentials
 from botocore.awsrequest import AWSRequest
 from botocore.compat import HTTPHeaders, parse_qs, urlsplit
+from botocore.exceptions import UnseekableStreamError
 from tests import mock, unittest
 
 
@@ -637,6 +639,69 @@ class TestSigV4(unittest.TestCase):
         sha_header = request.headers['X-Amz-Content-SHA256']
         self.assertEqual(sha_header, 'UNSIGNED-PAYLOAD')
 
+    def test_payload_signed_over_http_even_if_disabled_in_context(self):
+        body = b'payload over plain http'
+        request = AWSRequest()
+        request.data = body
+        request.url = 'http://amazonaws.com'
+        request.context['payload_signing_enabled'] = False
+        request.method = 'PUT'
+        auth = self.create_signer()
+        auth.add_auth(request)
+        self.assertNotIn('X-Amz-Content-SHA256', request.headers)
+        canonical_request = auth.canonical_request(request)
+        self.assertTrue(
+            canonical_request.endswith(hashlib.sha256(body).hexdigest())
+        )
+
+    def test_seekable_payload_signed_over_http_even_if_disabled(self):
+        body = b'payload over plain http'
+        stream = io.BytesIO(b'xx' + body)
+        stream.seek(2)
+        request = AWSRequest()
+        request.data = stream
+        request.url = 'http://amazonaws.com'
+        request.context['payload_signing_enabled'] = False
+        request.method = 'PUT'
+        auth = self.create_signer()
+        auth.add_auth(request)
+        self.assertNotIn('X-Amz-Content-SHA256', request.headers)
+        canonical_request = auth.canonical_request(request)
+        self.assertTrue(
+            canonical_request.endswith(hashlib.sha256(body).hexdigest())
+        )
+        self.assertEqual(stream.tell(), 2)
+
+    def test_stale_unsigned_payload_header_removed_over_http(self):
+        body = b'payload over plain http'
+        request = AWSRequest()
+        request.data = body
+        request.url = 'http://amazonaws.com'
+        request.headers['X-Amz-Content-SHA256'] = 'UNSIGNED-PAYLOAD'
+        request.context['payload_signing_enabled'] = False
+        request.method = 'PUT'
+        auth = self.create_signer()
+        auth.add_auth(request)
+        self.assertNotIn('X-Amz-Content-SHA256', request.headers)
+        canonical_request = auth.canonical_request(request)
+        self.assertTrue(
+            canonical_request.endswith(hashlib.sha256(body).hexdigest())
+        )
+
+    def test_unseekable_payload_over_http_raises_error(self):
+        class UnseekableStream:
+            def read(self, amt=-1):
+                return b''
+
+        request = AWSRequest()
+        request.data = UnseekableStream()
+        request.url = 'http://amazonaws.com'
+        request.context['payload_signing_enabled'] = False
+        request.method = 'PUT'
+        auth = self.create_signer()
+        with self.assertRaises(UnseekableStreamError):
+            auth.add_auth(request)
+
     def test_collapse_multiple_spaces(self):
         auth = self.create_signer()
         original = HTTPHeaders()
@@ -822,6 +887,55 @@ class TestS3SigV2Presign(BasePresignTest):
         self.assertEqual(
             query_string['Signature'], 'ZRSgywstwIruKLTLt/Bcrf9H1K4='
         )
+
+    def test_presign_excludes_ssec_headers_but_signs_them(self):
+        ssec_headers = {
+            'x-amz-server-side-encryption-customer-algorithm': 'AES256',
+            'x-amz-server-side-encryption-customer-key': 'c2VjcmV0a2V5',
+            'x-amz-server-side-encryption-customer-key-MD5': 'bWQ1',
+            'x-amz-copy-source-server-side-encryption-customer-algorithm': (
+                'AES256'
+            ),
+            'x-amz-copy-source-server-side-encryption-customer-key': (
+                'Y29weWtleQ=='
+            ),
+            'x-amz-copy-source-server-side-encryption-customer-key-MD5': (
+                'Y21kNQ=='
+            ),
+        }
+        self.request.headers['x-amz-acl'] = 'read-only'
+        for name, value in ssec_headers.items():
+            self.request.headers[name] = value
+        self.auth.add_auth(self.request)
+        query_string = self.get_parsed_query_string(self.request)
+        for name, value in ssec_headers.items():
+            self.assertNotIn(name.lower(), query_string)
+            self.assertNotIn(value, self.request.url)
+        self.assertEqual(query_string['x-amz-acl'], 'read-only')
+
+        # The SSE-C headers are still part of the signature.
+        plain_request = AWSRequest()
+        plain_request.url = self.path
+        plain_request.method = 'GET'
+        plain_request.headers['x-amz-acl'] = 'read-only'
+        self.auth.add_auth(plain_request)
+        plain_query_string = self.get_parsed_query_string(plain_request)
+        self.assertNotEqual(
+            query_string['Signature'], plain_query_string['Signature']
+        )
+        header_request = AWSRequest()
+        header_request.url = self.path
+        header_request.method = 'GET'
+        header_request.headers['x-amz-acl'] = 'read-only'
+        for name, value in ssec_headers.items():
+            header_request.headers[name] = value
+        # The header signer uses the presigned Expires value as its Date.
+        header_auth = botocore.auth.HmacV1Auth(self.credentials)
+        header_auth._get_date = lambda: query_string['Expires']
+        expected = header_auth.get_signature(
+            'GET', urlsplit(self.path), header_request.headers
+        )
+        self.assertEqual(query_string['Signature'], expected)
 
 
 class TestSigV4Presign(BasePresignTest):
