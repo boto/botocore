@@ -22,7 +22,7 @@
         "members": {
           "SourceRegion": {
             "shape": "String",
-            "documentation": "<p>The ID of the region that contains the snapshot to be copied.</p>"
+            "documentation": "<p>The ID of the region that contains the snapshot to be copied.</p> <p>This parameter is required when copying an encrypted DB snapshot across AWS Regions unless <code>PreSignedUrl</code> is specified directly. This parameter is not sent to the RDS API; botocore uses it locally to generate <code>PreSignedUrl</code>.</p>"
           }
         }
       },
