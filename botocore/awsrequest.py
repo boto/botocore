@@ -15,6 +15,11 @@ import functools
 import logging
 from collections.abc import Mapping
 
+try:
+    from ssl import SSLWantReadError
+except ImportError:
+    SSLWantReadError = ()
+
 import urllib3.util
 from urllib3.connection import HTTPConnection, VerifiedHTTPSConnection
 from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
@@ -62,6 +67,8 @@ class AWSConnection:
     this against AWS services.
 
     """
+
+    _EXPECT_CONTINUE_TIMEOUT = 1
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -126,7 +133,9 @@ class AWSConnection:
             # set, it will trigger this custom behavior.
             logger.debug("Waiting for 100 Continue response.")
             # Wait for 1 second for the server to send a response.
-            if urllib3.util.wait_for_read(self.sock, 1):
+            if urllib3.util.wait_for_read(
+                self.sock, self._EXPECT_CONTINUE_TIMEOUT
+            ):
                 self._handle_expect_response(message_body)
                 return
             else:
@@ -160,49 +169,93 @@ class AWSConnection:
         while current != b'\r\n':
             current = fp.readline()
 
+    def _set_expect_response_timeout(self):
+        if not (
+            hasattr(self.sock, 'gettimeout')
+            and hasattr(self.sock, 'settimeout')
+        ):
+            return False, None
+        original_timeout = self.sock.gettimeout()
+        if original_timeout is not None and (
+            isinstance(original_timeout, bool)
+            or not isinstance(original_timeout, (int, float))
+        ):
+            return False, None
+        expect_timeout = (
+            self._EXPECT_CONTINUE_TIMEOUT
+            if original_timeout is None
+            else min(original_timeout, self._EXPECT_CONTINUE_TIMEOUT)
+        )
+        self.sock.settimeout(expect_timeout)
+        return True, original_timeout
+
     def _handle_expect_response(self, message_body):
         # This is called when we sent the request headers containing
         # an Expect: 100-continue header and received a response.
         # We now need to figure out what to do.
-        fp = self.sock.makefile('rb', 0)
+        has_timeout, original_timeout = self._set_expect_response_timeout()
+        send_body = False
+        fp = None
         try:
-            maybe_status_line = fp.readline()
-            parts = maybe_status_line.split(None, 2)
-            if self._is_100_continue_status(maybe_status_line):
-                self._consume_headers(fp)
+            fp = self.sock.makefile('rb', 0)
+            try:
+                maybe_status_line = fp.readline()
+            except (TimeoutError, BlockingIOError, SSLWantReadError):
+                # Non-application TLS records (e.g. TLS 1.3 NewSessionTicket)
+                # can make the raw socket readable even when no HTTP response
+                # was sent; fall back to sending the body after the expect
+                # timeout expires.
                 logger.debug(
-                    "100 Continue response seen, now sending request body."
+                    "No response seen from server, continuing to "
+                    "send the response body."
                 )
-                self._send_message_body(message_body)
-            elif len(parts) == 3 and parts[0].startswith(b'HTTP/'):
-                # From the RFC:
-                # Requirements for HTTP/1.1 origin servers:
-                #
-                # - Upon receiving a request which includes an Expect
-                #   request-header field with the "100-continue"
-                #   expectation, an origin server MUST either respond with
-                #   100 (Continue) status and continue to read from the
-                #   input stream, or respond with a final status code.
-                #
-                # So if we don't get a 100 Continue response, then
-                # whatever the server has sent back is the final response
-                # and don't send the message_body.
-                logger.debug(
-                    "Received a non 100 Continue response "
-                    "from the server, NOT sending request body."
-                )
-                status_tuple = (
-                    parts[0].decode('ascii'),
-                    int(parts[1]),
-                    parts[2].decode('ascii'),
-                )
-                response_class = functools.partial(
-                    AWSHTTPResponse, status_tuple=status_tuple
-                )
-                self.response_class = response_class
-                self._response_received = True
+                send_body = True
+            else:
+                parts = maybe_status_line.split(None, 2)
+                if self._is_100_continue_status(maybe_status_line):
+                    self._consume_headers(fp)
+                    logger.debug(
+                        "100 Continue response seen, now sending request body."
+                    )
+                    send_body = True
+                elif len(parts) == 3 and parts[0].startswith(b'HTTP/'):
+                    # From the RFC:
+                    # Requirements for HTTP/1.1 origin servers:
+                    #
+                    # - Upon receiving a request which includes an Expect
+                    #   request-header field with the "100-continue"
+                    #   expectation, an origin server MUST either respond with
+                    #   100 (Continue) status and continue to read from the
+                    #   input stream, or respond with a final status code.
+                    #
+                    # So if we don't get a 100 Continue response, then
+                    # whatever the server has sent back is the final response
+                    # and don't send the message_body.
+                    logger.debug(
+                        "Received a non 100 Continue response "
+                        "from the server, NOT sending request body."
+                    )
+                    status_tuple = (
+                        parts[0].decode('ascii'),
+                        int(parts[1]),
+                        parts[2].decode('ascii'),
+                    )
+                    response_class = functools.partial(
+                        AWSHTTPResponse, status_tuple=status_tuple
+                    )
+                    self.response_class = response_class
+                    self._response_received = True
         finally:
-            fp.close()
+            if fp is not None:
+                fp.close()
+            if has_timeout:
+                try:
+                    self.sock.settimeout(original_timeout)
+                except OSError:
+                    pass
+
+        if send_body:
+            self._send_message_body(message_body)
 
     def _send_message_body(self, message_body):
         if message_body is not None:
