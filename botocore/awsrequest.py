@@ -514,6 +514,19 @@ class AWSPreparedRequest:
         self.body = body
         self.stream_output = stream_output
         self.context = context
+        self._initial_position = self._get_initial_position(body)
+
+    @staticmethod
+    def _get_initial_position(body):
+        # Remember where a seekable stream starts so a retry can rewind to
+        # that position instead of to the start of the stream.
+        if body is None or isinstance(body, (bytes, str, bytearray)):
+            return 0
+        try:
+            position = body.tell()
+        except Exception:
+            return 0
+        return position if isinstance(position, int) else 0
 
     def __repr__(self):
         fmt = (
@@ -540,7 +553,7 @@ class AWSPreparedRequest:
             return
         try:
             logger.debug("Rewinding stream: %s", self.body)
-            self.body.seek(0)
+            self.body.seek(self._initial_position)
         except Exception as e:
             logger.debug("Unable to rewind stream: %s", e)
             raise UnseekableStreamError(stream_object=self.body)
