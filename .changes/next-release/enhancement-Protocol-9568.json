@@ -1,0 +1,5 @@
+{
+  "type": "enhancement",
+  "category": "``Protocol``",
+  "description": "Improved serialization and deserialization performance for the smithy-rpc-v2-cbor protocol."
+}
