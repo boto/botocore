@@ -126,6 +126,11 @@ class TokenDecoder:
         """
         json_string = base64.b64decode(token.encode('utf-8')).decode('utf-8')
         decoded_token = json.loads(json_string)
+        if not isinstance(decoded_token, dict):
+            raise ValueError(
+                f"Expected decoded token to be a dict, "
+                f"got {type(decoded_token).__name__}"
+            )
 
         # Remove the encoding metadata as it is read since it will no longer
         # be needed.
@@ -137,8 +142,21 @@ class TokenDecoder:
 
     def _decode(self, token, encoded_keys):
         """Find each encoded value and decode it."""
+        if not isinstance(encoded_keys, list):
+            raise ValueError("Invalid boto_encoded_keys in token")
         for key in encoded_keys:
-            encoded = self._path_get(token, key)
+            if not isinstance(key, list) or not key:
+                raise ValueError("Invalid key path in boto_encoded_keys")
+            try:
+                encoded = self._path_get(token, key)
+            except (KeyError, IndexError, TypeError) as e:
+                raise ValueError(
+                    f"Invalid key path in boto_encoded_keys: {key!r}"
+                ) from e
+            if not isinstance(encoded, str):
+                raise ValueError(
+                    f"Expected base64 string for encoded key {key!r}"
+                )
             decoded = base64.b64decode(encoded.encode('utf-8'))
             self._path_set(token, key, decoded)
         return token
