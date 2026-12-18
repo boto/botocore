@@ -693,6 +693,175 @@ class TestAWSHTTPConnection(unittest.TestCase):
             self.assertEqual(response_b.status, 200)
             self.assertEqual(response_b.headers.get('ETag'), '"test-etag"')
 
+    def test_expect_100_continue_spurious_read_timeout_sends_body(self):
+        class SpuriousReadableFile(IgnoreCloseBytesIO):
+            def __init__(self, sock, response_bytes):
+                super().__init__(response_bytes)
+                self._sock = sock
+
+            def readline(self, *args, **kwargs):
+                if not self._sock.body_sent:
+                    raise TimeoutError('The read operation timed out')
+                return super().readline(*args, **kwargs)
+
+        class TimeoutTrackingSocket(FakeSocket):
+            def __init__(self, read_data, timeout=60.0):
+                super().__init__(read_data)
+                self._timeout = timeout
+                self.timeout_history = []
+                self.send_timeouts = []
+                self.body_sent = False
+
+            def gettimeout(self):
+                return self._timeout
+
+            def settimeout(self, value):
+                self._timeout = value
+                self.timeout_history.append(value)
+
+            def sendall(self, data):
+                self.send_timeouts.append(self._timeout)
+                if b'body' in data:
+                    self.body_sent = True
+                super().sendall(data)
+
+            def makefile(self, mode, bufsize=None):
+                if self._fp_object is None:
+                    self._fp_object = SpuriousReadableFile(
+                        self, self.read_data
+                    )
+                return self._fp_object
+
+        with mock.patch('urllib3.util.wait_for_read') as wait_mock:
+            wait_mock.return_value = True
+            s = TimeoutTrackingSocket(
+                b'HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n', timeout=60.0
+            )
+            conn = AWSHTTPConnection('s3.amazonaws.com', 443, timeout=60.0)
+            conn.sock = s
+            conn.request(
+                'PUT',
+                '/bucket/foo',
+                io.BytesIO(b'body'),
+                {'Expect': b'100-continue', 'Content-Length': b'4'},
+            )
+            response = conn.getresponse()
+            self.assertEqual(response.status, 200)
+            self.assertIn(b'body', s.sent_data)
+            self.assertIn(1, s.timeout_history)
+            self.assertEqual(s.gettimeout(), 60.0)
+            # Body send must happen after restoring the socket timeout.
+            self.assertEqual(s.send_timeouts[-1], 60.0)
+
+    def test_expect_100_continue_preserves_shorter_socket_timeout(self):
+        class TimeoutOnlyFile(IgnoreCloseBytesIO):
+            def readline(self, *args, **kwargs):
+                raise TimeoutError('The read operation timed out')
+
+        class ShortTimeoutSocket(FakeSocket):
+            def __init__(self, read_data, timeout=0.2):
+                super().__init__(read_data)
+                self._timeout = timeout
+                self.timeout_history = []
+
+            def gettimeout(self):
+                return self._timeout
+
+            def settimeout(self, value):
+                self._timeout = value
+                self.timeout_history.append(value)
+
+            def makefile(self, mode, bufsize=None):
+                if self._fp_object is None:
+                    self._fp_object = TimeoutOnlyFile(self.read_data)
+                return self._fp_object
+
+        with mock.patch('urllib3.util.wait_for_read') as wait_mock:
+            wait_mock.return_value = True
+            s = ShortTimeoutSocket(b'', timeout=0.2)
+            conn = AWSHTTPConnection('s3.amazonaws.com', 443, timeout=0.2)
+            conn.sock = s
+            conn._expect_header_set = True
+            conn._buffer.append(b'PUT /bucket/foo HTTP/1.1')
+            body = io.BytesIO(b'body')
+            conn._send_output(message_body=body)
+            self.assertIn(b'body', s.sent_data)
+            self.assertEqual(s.timeout_history, [0.2, 0.2])
+
+    def test_expect_100_continue_restores_timeout_on_100_continue(self):
+        class TimeoutTrackingSocket(FakeSocket):
+            def __init__(self, read_data, timeout=60.0):
+                super().__init__(read_data)
+                self._timeout = timeout
+                self.timeout_history = []
+                self.send_timeouts = []
+
+            def gettimeout(self):
+                return self._timeout
+
+            def settimeout(self, value):
+                self._timeout = value
+                self.timeout_history.append(value)
+
+            def sendall(self, data):
+                self.send_timeouts.append(self._timeout)
+                super().sendall(data)
+
+        with mock.patch('urllib3.util.wait_for_read') as wait_mock:
+            wait_mock.return_value = True
+            s = TimeoutTrackingSocket(
+                b'HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\n',
+                timeout=60.0,
+            )
+            conn = AWSHTTPConnection('s3.amazonaws.com', 443, timeout=60.0)
+            conn.sock = s
+            conn.request(
+                'PUT',
+                '/bucket/foo',
+                io.BytesIO(b'body'),
+                {'Expect': b'100-continue', 'Content-Length': b'4'},
+            )
+            response = conn.getresponse()
+            self.assertEqual(response.status, 200)
+            self.assertIn(b'body', s.sent_data)
+            self.assertIn(1, s.timeout_history)
+            self.assertEqual(s.gettimeout(), 60.0)
+            self.assertEqual(s.send_timeouts[-1], 60.0)
+
+    def test_expect_100_continue_bounds_unbounded_socket_timeout(self):
+        class BlockingReadFile(IgnoreCloseBytesIO):
+            def readline(self, *args, **kwargs):
+                raise BlockingIOError('Resource temporarily unavailable')
+
+        class UnboundedTimeoutSocket(FakeSocket):
+            def __init__(self, read_data):
+                super().__init__(read_data)
+                self._timeout = None
+                self.timeout_history = []
+
+            def gettimeout(self):
+                return self._timeout
+
+            def settimeout(self, value):
+                self._timeout = value
+                self.timeout_history.append(value)
+
+            def makefile(self, mode, bufsize=None):
+                if self._fp_object is None:
+                    self._fp_object = BlockingReadFile(self.read_data)
+                return self._fp_object
+
+        with mock.patch('urllib3.util.wait_for_read') as wait_mock:
+            wait_mock.return_value = True
+            s = UnboundedTimeoutSocket(b'')
+            conn = AWSHTTPConnection('s3.amazonaws.com', 443)
+            conn.sock = s
+            conn._expect_header_set = True
+            conn._buffer.append(b'PUT /bucket/foo HTTP/1.1')
+            conn._send_output(message_body=io.BytesIO(b'body'))
+            self.assertIn(b'body', s.sent_data)
+            self.assertEqual(s.timeout_history, [1, None])
+
 
 class TestAWSHTTPConnectionPool(unittest.TestCase):
     def test_global_urllib3_pool_is_unchanged(self):
