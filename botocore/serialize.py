@@ -635,20 +635,68 @@ class CBORSerializer(Serializer):
             # For nested structures, we need to serialize the key first
             self._serialize_data_item(serialized, key, shape.key_shape)
 
-        # Remove `None` values from the dictionary
-        value = {k: v for k, v in value.items() if v is not None}
+        plan = shape._cache.get('cbor_structure_plan')
+        if plan is None:
+            plan = self._get_structure_plan(shape)
 
-        _write_cbor_head(serialized, self.MAP_MAJOR_TYPE, len(value))
+        # Reserve a map header using the input's key count to avoid a separate
+        # counting pass. Patch the count if any None values are skipped.
+        # CBOR permits headers wider than the minimum required.
+        size = len(value)
+        header_start = len(serialized)
+        _write_cbor_head(serialized, self.MAP_MAJOR_TYPE, size)
+        header_end = len(serialized)
 
-        members = shape.members
+        map_length = 0
         for member_key, member_value in value.items():
-            member_shape = members[member_key]
-            if 'name' in member_shape.serialization:
-                member_key = member_shape.serialization['name']
-            self._serialize_type_string(serialized, member_key, None, None)
+            if member_value is None:
+                continue
+            map_length += 1
+            entry = plan.get(member_key)
+            if entry is None:
+                entry = self._add_structure_plan_entry(plan, shape, member_key)
+            encoded_key, member_shape = entry
+            serialized += encoded_key
             self._get_writer(member_shape.type_name)(
                 serialized, member_value, member_shape, None
             )
+
+        if map_length != size:
+            if size < 24:
+                # 0xA0 is major type 5 (map) with the count in the initial byte
+                serialized[header_start] = 0xA0 | map_length
+            else:
+                num_bytes = header_end - header_start - 1
+                argument = map_length.to_bytes(num_bytes, "big")
+                serialized[header_start + 1 : header_end] = argument
+
+    def _get_structure_plan(self, shape):
+        # Cache encoded member names and resolved member shapes by model
+        # definition rather than shape instance. This lets recursive shapes
+        # such as DynamoDB's AttributeValue reuse the same plan at every depth.
+        #
+        # Resolved shapes are assumed to be read-only after their first use.
+        # Changes to cached member metadata are not reflected in later requests.
+        plans = vars(shape._shape_resolver).setdefault(
+            '_cbor_structure_plans', {}
+        )
+        members_definition = shape._shape_model.get('members')
+        # The definition is stored alongside the plan so its id can't be
+        # reused by another dict while the plan exists.
+        _, plan = plans.setdefault(
+            id(members_definition), (members_definition, {})
+        )
+        shape._cache['cbor_structure_plan'] = plan
+        return plan
+
+    def _add_structure_plan_entry(self, plan, shape, member_key):
+        # Build entries lazily to avoid encoding unused modeled members.
+        member_shape = shape.members[member_key]
+        wire_name = member_shape.serialization.get('name', member_key)
+        encoded_key = bytearray()
+        self._serialize_type_string(encoded_key, wire_name, None, None)
+        entry = (bytes(encoded_key), member_shape)
+        return plan.setdefault(member_key, entry)
 
     def _serialize_type_timestamp(self, serialized, value, shape, key):
         timestamp = self._convert_timestamp_to_str(value)
