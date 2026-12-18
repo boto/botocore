@@ -1,5 +1,8 @@
+import gc
 import io
 import struct
+import weakref
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -262,3 +265,211 @@ def test_serializer_reused_across_requests_and_types():
     )
     assert first == b'\xa1\x65Value\xa1\x64Name\x61a'
     assert second == b'\xa1\x65Value\xa1\x64Tags\x82\x61x\x61y'
+
+
+def _structure_with_members(count):
+    return {
+        'type': 'structure',
+        'members': {
+            f'M{i:03d}': {'shape': 'IntegerShape'} for i in range(count)
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    'member_count, none_count, expected_header',
+    [
+        # Every key has a value, so the header is minimal.
+        (3, 0, 'a3'),
+        (24, 0, 'b818'),
+        # Fewer than 24 keys in the input: the count is patched in place.
+        (3, 1, 'a2'),
+        (23, 23, 'a0'),
+        # 24 or more keys: the header keeps the width reserved for the
+        # input's key count, which can be wider than the minimum.
+        (24, 1, 'b817'),
+        (30, 30, 'b800'),
+        (255, 255, 'b800'),
+        (256, 255, 'b90001'),
+        (256, 256, 'b90000'),
+    ],
+)
+def test_structure_map_header_with_none_values(
+    member_count, none_count, expected_header
+):
+    value = {
+        f'M{i:03d}': None if i < none_count else 1 for i in range(member_count)
+    }
+    encoded = _serialize_value(
+        _structure_with_members(member_count),
+        value,
+        extra_shapes={'IntegerShape': {'type': 'integer'}},
+    )
+    expected_entries = b''.join(
+        b'\x64' + f'M{i:03d}'.encode() + b'\x01'
+        for i in range(none_count, member_count)
+    )
+    assert encoded == bytes.fromhex(expected_header) + expected_entries
+
+
+def _attribute_value_shapes():
+    return {
+        'AttributeValue': {
+            'type': 'structure',
+            'members': {
+                'S': {'shape': 'StringShape'},
+                'M': {'shape': 'AttributeMap'},
+            },
+        },
+        'AttributeMap': {
+            'type': 'map',
+            'key': {'shape': 'StringShape'},
+            'value': {'shape': 'AttributeValue'},
+        },
+        'StringShape': {'type': 'string'},
+    }
+
+
+def test_recursive_structure_serializes_every_level():
+    value = {'M': {'a': {'M': {'b': {'S': 'x'}}}}}
+    encoded = _serialize_value(
+        {
+            'type': 'map',
+            'key': {'shape': 'StringShape'},
+            'value': {'shape': 'AttributeValue'},
+        },
+        {'top': value},
+        extra_shapes=_attribute_value_shapes(),
+    )
+    assert encoded == (
+        b'\xa1\x63top\xa1\x61M\xa1\x61a\xa1\x61M\xa1\x61b\xa1\x61S\x61x'
+    )
+
+
+def test_members_added_to_structure_on_later_requests():
+    service_model = _build_service_model(
+        {
+            'type': 'structure',
+            'members': {
+                'First': {'shape': 'StringShape'},
+                'Second': {'shape': 'StringShape', 'locationName': 'wire'},
+            },
+        },
+        extra_shapes={'StringShape': {'type': 'string'}},
+    )
+    serializer = serialize.create_serializer(
+        'smithy-rpc-v2-cbor', include_validation=False
+    )
+    first = _serialize_body(
+        service_model, {'Value': {'First': 'a'}}, serializer
+    )
+    second = _serialize_body(
+        service_model, {'Value': {'First': 'a', 'Second': 'b'}}, serializer
+    )
+    assert first == b'\xa1\x65Value\xa1\x65First\x61a'
+    assert second == b'\xa1\x65Value\xa2\x65First\x61a\x64wire\x61b'
+
+
+def test_separate_service_models_do_not_share_wire_names():
+    serializer = serialize.create_serializer(
+        'smithy-rpc-v2-cbor', include_validation=False
+    )
+    bodies = []
+    for wire_name in ('one', 'two'):
+        service_model = _build_service_model(
+            {
+                'type': 'structure',
+                'members': {
+                    'Name': {'shape': 'StringShape', 'locationName': wire_name}
+                },
+            },
+            extra_shapes={'StringShape': {'type': 'string'}},
+        )
+        bodies.append(
+            _serialize_body(
+                service_model, {'Value': {'Name': 'a'}}, serializer
+            )
+        )
+    assert bodies == [
+        b'\xa1\x65Value\xa1\x63one\x61a',
+        b'\xa1\x65Value\xa1\x63two\x61a',
+    ]
+
+
+def _attribute_map_model():
+    return _build_service_model(
+        {
+            'type': 'map',
+            'key': {'shape': 'StringShape'},
+            'value': {'shape': 'AttributeValue'},
+        },
+        extra_shapes=_attribute_value_shapes(),
+    )
+
+
+def _nested_attribute_value(depth):
+    value = {'S': 'x'}
+    for _ in range(depth):
+        value = {'M': {'k': value}}
+    return {'top': value}
+
+
+@pytest.mark.parametrize('depth', [1, 8])
+def test_recursive_shapes_share_one_structure_plan(depth):
+    # Plans are cached per model definition, so the number of plans
+    # depends on the structures in the model, not on nesting depth.
+    service_model = _attribute_map_model()
+    _serialize_body(service_model, {'Value': _nested_attribute_value(depth)})
+    plans = vars(service_model._shape_resolver)['_cbor_structure_plans']
+    # One plan for the input structure and one for AttributeValue.
+    assert len(plans) == 2
+
+
+def test_structure_plans_are_released_with_the_service_model():
+    serializer = serialize.create_serializer(
+        'smithy-rpc-v2-cbor', include_validation=False
+    )
+    service_model = _attribute_map_model()
+    _serialize_body(
+        service_model, {'Value': _nested_attribute_value(3)}, serializer
+    )
+    resolver_ref = weakref.ref(service_model._shape_resolver)
+    del service_model
+    gc.collect()
+    assert resolver_ref() is None
+
+
+def test_concurrent_serialization_produces_consistent_output():
+    service_model = _build_service_model(
+        {
+            'type': 'map',
+            'key': {'shape': 'StringShape'},
+            'value': {'shape': 'AttributeValue'},
+        },
+        extra_shapes=_attribute_value_shapes(),
+    )
+    serializer = serialize.create_serializer(
+        'smithy-rpc-v2-cbor', include_validation=False
+    )
+    params = {
+        'Value': {f'k{i}': {'M': {'n': {'S': str(i)}}} for i in range(50)}
+    }
+    expected = _serialize_body(
+        _build_service_model(
+            {
+                'type': 'map',
+                'key': {'shape': 'StringShape'},
+                'value': {'shape': 'AttributeValue'},
+            },
+            extra_shapes=_attribute_value_shapes(),
+        ),
+        params,
+    )
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        results = list(
+            executor.map(
+                lambda _: _serialize_body(service_model, params, serializer),
+                range(64),
+            )
+        )
+    assert all(result == expected for result in results)
