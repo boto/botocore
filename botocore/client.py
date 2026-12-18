@@ -90,7 +90,12 @@ class AuthErrorInvalidationHandler:
     def invalidate_on_auth_error(
         self, parsed_response, context, response_dict, **kwargs
     ):
-        error_code = (parsed_response or {}).get('Error', {}).get('Code')
+        error = (parsed_response or {}).get('Error')
+        # Some operations model an "Error" output member that isn't the
+        # error structure (e.g. a string), so ignore anything but a dict.
+        if not isinstance(error, dict):
+            return
+        error_code = error.get('Code')
         if error_code not in INVALID_CREDENTIAL_ERROR_CODES:
             return
         operation_name = response_dict['context']['operation_name']

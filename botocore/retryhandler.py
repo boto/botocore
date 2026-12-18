@@ -175,6 +175,15 @@ def _extract_retryable_exception(config):
         return exceptions
 
 
+def _get_error_code(parsed_response):
+    # Some operations model an "Error" output member that isn't the error
+    # structure (e.g. a string), so ignore anything but a dict.
+    error = (parsed_response or {}).get('Error')
+    if not isinstance(error, dict):
+        return None
+    return error.get('Code')
+
+
 def _exclude_credential_rule(checker, error_code):
     # Exclude the matching credential retry rule while preserving other
     # retry behavior. Rebuild shared wrappers to avoid affecting other requests.
@@ -226,7 +235,7 @@ class RetryHandler:
         checker = self._checker
         operation_model = kwargs.get('operation')
         if response is not None and operation_model is not None:
-            error_code = (response[1] or {}).get('Error', {}).get('Code')
+            error_code = _get_error_code(response[1])
             if (
                 error_code in INVALID_CREDENTIAL_ERROR_CODES
                 and operation_model.shape_for_error_code(error_code)
@@ -400,7 +409,7 @@ class ServiceErrorCodeOnlyChecker(BaseChecker):
         self._error_code = error_code
 
     def _check_response(self, attempt_number, response):
-        actual_error_code = response[1].get('Error', {}).get('Code')
+        actual_error_code = _get_error_code(response[1])
         if actual_error_code == self._error_code:
             logger.debug(
                 "retry needed: matching error code seen: %s",
