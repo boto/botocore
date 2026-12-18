@@ -121,17 +121,14 @@ Each call to ``parse()`` returns a dict has this form::
 
 import base64
 import http.client
-import io
 import json
 import logging
-import os
 import re
 import struct
 
 from botocore.compat import ETree, XMLParseError
 from botocore.eventstream import EventStream, NoInitialResponseError
 from botocore.utils import (
-    CachedProperty,
     ensure_boolean,
     is_json_value_header,
     lowercase_dict,
@@ -779,133 +776,161 @@ class BaseJSONParser(ResponseParser):
             return {'message': body}
 
 
+# Number of bytes that follow the initial byte for additional info 24-27.
+_CBOR_ARGUMENT_NUM_BYTES = {24: 1, 25: 2, 26: 4, 27: 8}
+_CBOR_SIMPLE_VALUES = {
+    20: False,  # CBOR false
+    21: True,  # CBOR true
+    22: None,  # CBOR null
+    23: None,  # CBOR undefined
+}
+_CBOR_FLOAT_FORMATS = {25: ('>e', 2), 26: ('>f', 4), 27: ('>d', 8)}
+
+
 class BaseCBORParser(ResponseParser):
     INDEFINITE_ITEM_ADDITIONAL_INFO = 31
     BREAK_CODE = 0xFF
 
-    @CachedProperty
-    def major_type_to_parsing_method_map(self):
-        return {
-            0: self._parse_unsigned_integer,
-            1: self._parse_negative_integer,
-            2: self._parse_byte_string,
-            3: self._parse_text_string,
-            4: self._parse_array,
-            5: self._parse_map,
-            6: self._parse_tag,
-            7: self._parse_simple_and_float,
-        }
+    # The response body is already in memory, so data items are decoded
+    # directly from the bytes by offset. Each ``_decode_*`` method returns
+    # the decoded value and the offset of the next data item.
+    def _parse_cbor(self, data):
+        if not isinstance(data, bytes):
+            data = bytes(data)
+        return self._decode_item(data, 0)[0]
 
-    def get_peekable_stream_from_bytes(self, bytes):
-        return io.BufferedReader(io.BytesIO(bytes))
-
-    def parse_data_item(self, stream):
+    def _decode_item(self, data, pos):
         # CBOR data is divided into "data items", and each data item starts
         # with an initial byte that describes how the following bytes should be parsed
-        initial_byte = self._read_bytes_as_int(stream, 1)
-        # The highest order three bits of the initial byte describe the CBOR major type
+        try:
+            initial_byte = data[pos]
+        except IndexError:
+            raise self._end_of_stream_error()
+        pos += 1
+        # The upper three bits encode the major type. The lower five bits
+        # contain the additional information.
         major_type = initial_byte >> 5
-        # The lowest order 5 bits of the initial byte tells us more information about
-        # how the bytes should be parsed that will be used
         additional_info = initial_byte & 0b00011111
 
-        if major_type in self.major_type_to_parsing_method_map:
-            method = self.major_type_to_parsing_method_map[major_type]
-            return method(stream, additional_info)
-        else:
-            raise ResponseParserError(
-                f"Unsupported inital byte found for data item- "
-                f"Major type:{major_type}, Additional info: "
-                f"{additional_info}"
-            )
+        # Major types are checked roughly in order of how often they appear
+        # in responses: strings and maps first.
+        if major_type == 3 or major_type == 2:
+            if additional_info < 24:
+                # Decode short strings directly to avoid additional method
+                # calls on the common path.
+                end = pos + additional_info
+                if end > len(data):
+                    raise self._end_of_stream_error()
+                value = data[pos:end]
+                if major_type == 3:
+                    value = value.decode('utf-8')
+                return value, end
+            return self._decode_string(data, pos, major_type, additional_info)
+        if major_type == 5:
+            return self._decode_map(data, pos, additional_info)
+        if major_type == 0:
+            if additional_info < 24:
+                return additional_info, pos
+            return self._decode_argument(data, pos, additional_info)
+        if major_type == 4:
+            return self._decode_array(data, pos, additional_info)
+        if major_type == 7:
+            return self._decode_simple_and_float(data, pos, additional_info)
+        if major_type == 1:
+            value, pos = self._decode_argument(data, pos, additional_info)
+            return -1 - value, pos
+        return self._decode_tag(data, pos, additional_info)
 
-    # Major type 0 - unsigned integers
-    def _parse_unsigned_integer(self, stream, additional_info):
-        additional_info_to_num_bytes = {
-            24: 1,
-            25: 2,
-            26: 4,
-            27: 8,
-        }
-        # Values under 24 don't need a full byte to be stored; their values are
-        # instead stored as the "additional info" in the initial byte
+    def _decode_argument(self, data, pos, additional_info):
+        # Arguments below 24 are encoded in the initial byte. Larger arguments
+        # are read from the following bytes.
         if additional_info < 24:
-            return additional_info
-        elif additional_info in additional_info_to_num_bytes:
-            num_bytes = additional_info_to_num_bytes[additional_info]
-            return self._read_bytes_as_int(stream, num_bytes)
-        else:
+            return additional_info, pos
+        num_bytes = _CBOR_ARGUMENT_NUM_BYTES.get(additional_info)
+        if num_bytes is None:
             raise ResponseParserError(
                 "Invalid CBOR integer returned from the service; unparsable "
                 f"additional info found for major type 0 or 1: {additional_info}"
             )
+        end = pos + num_bytes
+        if end > len(data):
+            raise self._end_of_stream_error()
+        return int.from_bytes(data[pos:end], 'big'), end
 
-    # Major type 1 - negative integers
-    def _parse_negative_integer(self, stream, additional_info):
-        return -1 - self._parse_unsigned_integer(stream, additional_info)
-
-    # Major type 2 - byte string
-    def _parse_byte_string(self, stream, additional_info):
-        if additional_info != self.INDEFINITE_ITEM_ADDITIONAL_INFO:
-            length = self._parse_unsigned_integer(stream, additional_info)
-            return self._read_from_stream(stream, length)
+    # Major types 2 (byte string) and 3 (text string)
+    def _decode_string(self, data, pos, major_type, additional_info):
+        if additional_info == self.INDEFINITE_ITEM_ADDITIONAL_INFO:
+            value, pos = self._decode_indefinite_string(data, pos)
         else:
-            chunks = []
-            while True:
-                if self._handle_break_code(stream):
-                    break
-                initial_byte = self._read_bytes_as_int(stream, 1)
-                additional_info = initial_byte & 0b00011111
-                length = self._parse_unsigned_integer(stream, additional_info)
-                chunks.append(self._read_from_stream(stream, length))
-            return b''.join(chunks)
+            length, pos = self._decode_argument(data, pos, additional_info)
+            end = pos + length
+            # Slicing past the end would silently return fewer bytes.
+            if end > len(data):
+                raise self._end_of_stream_error()
+            value = data[pos:end]
+            pos = end
+        if major_type == 3:
+            value = value.decode('utf-8')
+        return value, pos
 
-    # Major type 3 - text string
-    def _parse_text_string(self, stream, additional_info):
-        return self._parse_byte_string(stream, additional_info).decode('utf-8')
+    def _decode_indefinite_string(self, data, pos):
+        chunks = []
+        while not self._is_break_code(data, pos):
+            if pos >= len(data):
+                raise self._end_of_stream_error()
+            additional_info = data[pos] & 0b00011111
+            length, pos = self._decode_argument(data, pos + 1, additional_info)
+            end = pos + length
+            if end > len(data):
+                raise self._end_of_stream_error()
+            chunks.append(data[pos:end])
+            pos = end
+        return b''.join(chunks), pos + 1
 
     # Major type 4 - lists
-    def _parse_array(self, stream, additional_info):
+    def _decode_array(self, data, pos, additional_info):
+        items = []
         if additional_info != self.INDEFINITE_ITEM_ADDITIONAL_INFO:
-            length = self._parse_unsigned_integer(stream, additional_info)
-            return [self.parse_data_item(stream) for _ in range(length)]
+            length, pos = self._decode_argument(data, pos, additional_info)
+            for _ in range(length):
+                item, pos = self._decode_item(data, pos)
+                items.append(item)
         else:
-            items = []
-            while not self._handle_break_code(stream):
-                items.append(self.parse_data_item(stream))
-            return items
+            while not self._is_break_code(data, pos):
+                item, pos = self._decode_item(data, pos)
+                items.append(item)
+            pos += 1
+        return items, pos
 
     # Major type 5 - maps
-    def _parse_map(self, stream, additional_info):
+    def _decode_map(self, data, pos, additional_info):
         items = {}
         if additional_info != self.INDEFINITE_ITEM_ADDITIONAL_INFO:
-            length = self._parse_unsigned_integer(stream, additional_info)
+            length, pos = self._decode_argument(data, pos, additional_info)
             for _ in range(length):
-                self._parse_key_value_pair(stream, items)
-            return items
-
+                key, pos = self._decode_item(data, pos)
+                value, pos = self._decode_item(data, pos)
+                if value is not None:
+                    items[key] = value
         else:
-            while not self._handle_break_code(stream):
-                self._parse_key_value_pair(stream, items)
-            return items
-
-    def _parse_key_value_pair(self, stream, items):
-        key = self.parse_data_item(stream)
-        value = self.parse_data_item(stream)
-        if value is not None:
-            items[key] = value
+            while not self._is_break_code(data, pos):
+                key, pos = self._decode_item(data, pos)
+                value, pos = self._decode_item(data, pos)
+                if value is not None:
+                    items[key] = value
+            pos += 1
+        return items, pos
 
     # Major type 6 is tags.  The only tag we currently support is tag 1 for unix
     # timestamps
-    def _parse_tag(self, stream, additional_info):
-        tag = self._parse_unsigned_integer(stream, additional_info)
-        value = self.parse_data_item(stream)
-        if tag == 1:  # Epoch-based date/time in milliseconds
-            return self._parse_datetime(value)
-        else:
-            raise ResponseParserError(
-                f"Found CBOR tag not supported by botocore: {tag}"
-            )
+    def _decode_tag(self, data, pos, additional_info):
+        tag, pos = self._decode_argument(data, pos, additional_info)
+        value, pos = self._decode_item(data, pos)
+        if tag == 1:  # Epoch-based date/time in seconds
+            return self._parse_datetime(value), pos
+        raise ResponseParserError(
+            f"Found CBOR tag not supported by botocore: {tag}"
+        )
 
     def _parse_datetime(self, value):
         if isinstance(value, (int, float)):
@@ -915,61 +940,32 @@ class BaseCBORParser(ResponseParser):
                 f"Unable to parse datetime value: {value}"
             )
 
-    # Major type 7 includes floats and "simple" types.  Supported simple types are
-    # currently boolean values, CBOR's null, and CBOR's undefined type.  All other
-    # values are either floats or invalid.
-    def _parse_simple_and_float(self, stream, additional_info):
-        # For major type 7, values 20-23 correspond to CBOR "simple" values
-        additional_info_simple_values = {
-            20: False,  # CBOR false
-            21: True,  # CBOR true
-            22: None,  # CBOR null
-            23: None,  # CBOR undefined
-        }
-        # First we check if the additional info corresponds to a supported simple value
-        if additional_info in additional_info_simple_values:
-            return additional_info_simple_values[additional_info]
-
-        # If it's not a simple value, we need to parse it into the correct format and
-        # number fo bytes
-        float_formats = {
-            25: ('>e', 2),
-            26: ('>f', 4),
-            27: ('>d', 8),
-        }
-
-        if additional_info in float_formats:
-            float_format, num_bytes = float_formats[additional_info]
-            return struct.unpack(
-                float_format, self._read_from_stream(stream, num_bytes)
-            )[0]
-        raise ResponseParserError(
-            f"Invalid additional info found for major type 7: {additional_info}.  "
-            f"This indicates an unsupported simple type or an indefinite float value"
-        )
-
-    # This helper method is intended for use when parsing indefinite length items.
-    # It does nothing if the next byte is not the break code.  If the next byte is
-    # the break code, it advances past that byte and returns True so the calling
-    # method knows to stop parsing that data item.
-    def _handle_break_code(self, stream):
-        if int.from_bytes(stream.peek(1)[:1], 'big') == self.BREAK_CODE:
-            stream.seek(1, os.SEEK_CUR)
-            return True
-
-    def _read_bytes_as_int(self, stream, num_bytes):
-        byte = self._read_from_stream(stream, num_bytes)
-        return int.from_bytes(byte, 'big')
-
-    def _read_from_stream(self, stream, num_bytes):
-        value = stream.read(num_bytes)
-        if len(value) != num_bytes:
+    # Major type 7 supports floats and simple values. Botocore handles
+    # booleans, null, and undefined.
+    def _decode_simple_and_float(self, data, pos, additional_info):
+        if additional_info in _CBOR_SIMPLE_VALUES:
+            return _CBOR_SIMPLE_VALUES[additional_info], pos
+        float_format = _CBOR_FLOAT_FORMATS.get(additional_info)
+        if float_format is None:
             raise ResponseParserError(
-                "End of stream reached; this indicates a "
-                "malformed CBOR response from the server or an "
-                "issue in botocore"
+                f"Invalid additional info found for major type 7: {additional_info}.  "
+                f"This indicates an unsupported simple type or an indefinite float value"
             )
-        return value
+        fmt, num_bytes = float_format
+        end = pos + num_bytes
+        if end > len(data):
+            raise self._end_of_stream_error()
+        return struct.unpack_from(fmt, data, pos)[0], end
+
+    def _is_break_code(self, data, pos):
+        return pos < len(data) and data[pos] == self.BREAK_CODE
+
+    def _end_of_stream_error(self):
+        return ResponseParserError(
+            "End of stream reached; this indicates a "
+            "malformed CBOR response from the server or an "
+            "issue in botocore"
+        )
 
 
 class BaseEventStreamParser(ResponseParser):
@@ -1071,9 +1067,7 @@ class EventStreamCBORParser(BaseEventStreamParser, BaseCBORParser):
     def _initial_body_parse(self, body_contents):
         if body_contents == b'':
             return {}
-        return self.parse_data_item(
-            self.get_peekable_stream_from_bytes(body_contents)
-        )
+        return self._parse_cbor(body_contents)
 
 
 class JSONParser(BaseJSONParser):
@@ -1351,10 +1345,7 @@ class RpcV2CBORParser(BaseRpcV2Parser, BaseCBORParser):
     def _initial_body_parse(self, body_contents):
         if body_contents == b'':
             return body_contents
-        body_contents_stream = self.get_peekable_stream_from_bytes(
-            body_contents
-        )
-        return self.parse_data_item(body_contents_stream)
+        return self._parse_cbor(body_contents)
 
     def _do_error_parse(self, response, shape):
         body = self._initial_body_parse(response['body'])
