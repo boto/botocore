@@ -86,6 +86,88 @@ class TestClientRateLimiter(unittest.TestCase):
         self.assertEqual(self.token_bucket.max_rate, 2.0 * 20)
 
 
+class SteppedTime:
+    """Stands in for the time module: the wall clock can be set back."""
+
+    def __init__(self):
+        self.elapsed = 0.0
+        self.wall_offset = 1_700_000_000.0
+
+    def monotonic(self):
+        return 1000.0 + self.elapsed
+
+    def time(self):
+        return self.wall_offset + self.elapsed
+
+    def sleep(self, amount):
+        self.elapsed += amount
+
+
+class TestClientRateLimiterWallClockSetBack(unittest.TestCase):
+    # Setting the system clock back is not time passing, so it must not
+    # change the token bucket or the learned send rate.
+
+    def run_limiter(self, before_step, set_back, after_step):
+        fake_time = SteppedTime()
+        with mock.patch.object(bucket, 'time', fake_time):
+            clock = bucket.Clock()
+            token_bucket = bucket.TokenBucket(max_rate=1, clock=clock)
+            detector = mock.Mock(spec=standard.ThrottlingErrorDetector)
+            limiter = adaptive.ClientRateLimiter(
+                rate_adjustor=throttling.CubicCalculator(
+                    starting_max_rate=0, start_time=clock.current_time()
+                ),
+                rate_clocker=adaptive.RateClocker(clock),
+                token_bucket=token_bucket,
+                throttling_detector=detector,
+                clock=clock,
+            )
+
+            def receive(responses):
+                for interval, throttled in responses:
+                    fake_time.elapsed += interval
+                    detector.is_throttling_error.return_value = throttled
+                    limiter.on_receiving_response()
+
+            receive(before_step)
+            fake_time.wall_offset -= set_back
+            receive(after_step)
+            return (
+                token_bucket.available_capacity,
+                token_bucket.max_rate,
+            )
+
+    def assert_set_back_changes_nothing(self, before_step, after_step):
+        expected = self.run_limiter(before_step, 0, after_step)
+        actual = self.run_limiter(before_step, 30, after_step)
+        self.assertEqual(actual, expected)
+
+    def test_set_back_before_first_throttle(self):
+        # 10 seconds of successes at 20 requests per second, then the
+        # clock is set back and the first throttle arrives.
+        self.assert_set_back_changes_nothing(
+            before_step=[(0.05, False)] * 200,
+            after_step=[(0.05, True)],
+        )
+
+    def test_set_back_right_after_throttle(self):
+        self.assert_set_back_changes_nothing(
+            before_step=(
+                [(0.05, False)] * 200 + [(0.05, True)] + [(0.05, False)] * 100
+            ),
+            after_step=[(0.05, False)],
+        )
+
+    def test_set_back_long_after_throttle(self):
+        # An hour of successes at 1 request per second after a throttle.
+        self.assert_set_back_changes_nothing(
+            before_step=(
+                [(0.05, False)] * 200 + [(0.05, True)] + [(1, False)] * 3600
+            ),
+            after_step=[(1, False)],
+        )
+
+
 class TestRateClocker(unittest.TestCase):
     def setUp(self):
         self.timestamp_sequences = [0]
