@@ -24,7 +24,10 @@ from botocore.exceptions import (
     EndpointConnectionError,
     ReadTimeoutError,
 )
-from botocore.utils import INVALID_CREDENTIAL_ERROR_CODES
+from botocore.utils import (
+    INVALID_CREDENTIAL_ERROR_CODES,
+    get_parsed_error_code,
+)
 
 logger = logging.getLogger(__name__)
 # The only supported error for now is GENERAL_CONNECTION_ERROR
@@ -226,7 +229,7 @@ class RetryHandler:
         checker = self._checker
         operation_model = kwargs.get('operation')
         if response is not None and operation_model is not None:
-            error_code = (response[1] or {}).get('Error', {}).get('Code')
+            error_code = get_parsed_error_code(response[1])
             if (
                 error_code in INVALID_CREDENTIAL_ERROR_CODES
                 and operation_model.shape_for_error_code(error_code)
@@ -400,7 +403,7 @@ class ServiceErrorCodeOnlyChecker(BaseChecker):
         self._error_code = error_code
 
     def _check_response(self, attempt_number, response):
-        actual_error_code = response[1].get('Error', {}).get('Code')
+        actual_error_code = get_parsed_error_code(response[1])
         if actual_error_code == self._error_code:
             logger.debug(
                 "retry needed: matching error code seen: %s",

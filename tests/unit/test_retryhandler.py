@@ -161,6 +161,13 @@ class TestRetryCheckers(unittest.TestCase):
         )
         self.assert_should_not_be_retried(response)
 
+    def test_error_code_only_checker_ignores_non_dict_error(self):
+        self.checker = retryhandler.ServiceErrorCodeOnlyChecker(
+            error_code='ExpiredToken'
+        )
+        response = (HTTP_200_RESPONSE, {'Error': 'modeled string member'})
+        self.assert_should_not_be_retried(response)
+
     def test_multi_checker(self):
         checker = retryhandler.ServiceErrorCodeChecker(
             status_code=400, error_code='Throttled'
@@ -560,6 +567,22 @@ class TestRetryHandler(unittest.TestCase):
 
         self.assertIsNone(
             handler(response=response, attempts=1, caught_exception=None)
+        )
+
+    def test_non_dict_error_member_is_ignored(self):
+        delay_function = retryhandler.create_exponential_delay_function(1, 2)
+        checker = retryhandler.HTTPStatusCodeChecker(500)
+        handler = retryhandler.RetryHandler(checker, delay_function)
+        response = (HTTP_200_RESPONSE, {'Error': 'modeled string member'})
+
+        self.assertIsNone(
+            handler(
+                attempts=1,
+                response=response,
+                caught_exception=None,
+                request_dict=REQUEST_DICT,
+                operation=mock.Mock(),
+            )
         )
 
     def test_modeled_error_does_not_change_checker_for_later_calls(self):
