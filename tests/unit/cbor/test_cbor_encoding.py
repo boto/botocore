@@ -94,20 +94,21 @@ def test_integer_outside_cbor_range_raises(value):
 
 
 @pytest.mark.parametrize(
-    'value, expected_header',
+    'character, count, expected_header',
     [
-        ('', '60'),
-        ('a' * 23, '77'),
-        ('a' * 24, '7818'),
-        ('a' * 255, '78ff'),
-        ('a' * 256, '790100'),
-        ('a' * 65535, '79ffff'),
-        ('a' * 65536, '7a00010000'),
+        ('a', 0, '60'),
+        ('a', 23, '77'),
+        ('a', 24, '7818'),
+        ('a', 255, '78ff'),
+        ('a', 256, '790100'),
+        ('a', 65535, '79ffff'),
+        ('a', 65536, '7a00010000'),
         # The length counts UTF-8 bytes, not characters.
-        ('é' * 12, '7818'),
+        ('é', 12, '7818'),
     ],
 )
-def test_string_encoding(value, expected_header):
+def test_string_encoding(character, count, expected_header):
+    value = character * count
     encoded = _serialize_value({'type': 'string'}, value)
     assert encoded == bytes.fromhex(expected_header) + value.encode('utf-8')
 
