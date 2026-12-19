@@ -1570,6 +1570,20 @@ class TestPercentEncodeSequence(unittest.TestCase):
             'k1=a&k1=list&k2=another&k2=list',
         )
 
+    def test_percent_encode_custom_safe_chars(self):
+        self.assertEqual(
+            percent_encode_sequence({'k/1': 'a/b+c'}, safe='/'),
+            'k/1=a/b%2Bc',
+        )
+        self.assertEqual(
+            percent_encode_sequence({'k/1': ['a/b', 'c/d']}, safe='/'),
+            'k/1=a/b&k/1=c/d',
+        )
+        self.assertEqual(
+            percent_encode_sequence({'k+1': 'a+b/c'}, safe='+'),
+            'k+1=a+b%2Fc',
+        )
+
 
 class TestPercentEncode(unittest.TestCase):
     def test_percent_encode_obj(self):
