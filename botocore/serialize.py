@@ -75,6 +75,16 @@ TIMESTAMP_PRECISION_OPTIONS = (
     TIMESTAMP_PRECISION_LEGACY,
 )
 
+# Arguments below this value are stored in the initial byte itself.
+_CBOR_INLINE_ARGUMENT_LIMIT = 24
+# Additional information values indicating how many bytes follow.
+_CBOR_TWO_BYTE_ARGUMENT = 25
+_CBOR_FOUR_BYTE_ARGUMENT = 26
+_CBOR_EIGHT_BYTE_ARGUMENT = 27
+
+# Initial byte for a map (major type 5) with no argument bits set.
+_CBOR_MAP_HEAD = 0xA0
+
 
 def create_serializer(
     protocol_name,
@@ -530,6 +540,7 @@ def _write_cbor_head(serialized, major_type, argument):
     # The upper three bits encode the major type. The lower five bits
     # encode arguments below 24 directly. Values 24 through 27 indicate
     # that the argument follows in 1, 2, 4, or 8 bytes, respectively.
+    # Integer literals are intentional here to avoid repeated global lookups.
     major_type_bits = major_type << 5
     if argument < 24:
         serialized.append(major_type_bits | argument)
@@ -607,7 +618,7 @@ class CBORSerializer(Serializer):
         length = len(encoded)
         if length < 24:
             # Short strings fit their length in the initial byte, avoiding
-            # a call to _write_cbor_head.
+            # a call to _write_cbor_head. 0x60 is major type 3 (text string).
             serialized.append(0x60 | length)
         else:
             _write_cbor_head(serialized, self.STRING_MAJOR_TYPE, length)
@@ -662,9 +673,8 @@ class CBORSerializer(Serializer):
             )
 
         if map_length != size:
-            if size < 24:
-                # 0xA0 is major type 5 (map) with the count in the initial byte
-                serialized[header_start] = 0xA0 | map_length
+            if size < _CBOR_INLINE_ARGUMENT_LIMIT:
+                serialized[header_start] = _CBOR_MAP_HEAD | map_length
             else:
                 num_bytes = header_end - header_start - 1
                 argument = map_length.to_bytes(num_bytes, "big")
@@ -716,7 +726,7 @@ class CBORSerializer(Serializer):
             )  # Handle special values like NaN or Infinity
         else:
             initial_byte = self._get_initial_byte(
-                self.FLOAT_AND_SIMPLE_MAJOR_TYPE, 26
+                self.FLOAT_AND_SIMPLE_MAJOR_TYPE, _CBOR_FOUR_BYTE_ARGUMENT
             )
             serialized.extend(initial_byte + struct.pack(">f", value))
 
@@ -727,12 +737,12 @@ class CBORSerializer(Serializer):
             )  # Handle special values like NaN or Infinity
         else:
             initial_byte = self._get_initial_byte(
-                self.FLOAT_AND_SIMPLE_MAJOR_TYPE, 27
+                self.FLOAT_AND_SIMPLE_MAJOR_TYPE, _CBOR_EIGHT_BYTE_ARGUMENT
             )
             serialized.extend(initial_byte + struct.pack(">d", value))
 
     def _serialize_type_boolean(self, serialized, value, shape, key):
-        # Simple values 21 (true) and 20 (false) under major type 7
+        # 0xF5 and 0xF4 are the CBOR simple values true and false.
         serialized.append(0xF5 if value else 0xF4)
 
     def _get_initial_byte(self, major_type, additional_info):
@@ -751,7 +761,7 @@ class CBORSerializer(Serializer):
         )
 
     def _get_bytes_for_special_numbers(self, value):
-        additional_info = 25
+        additional_info = _CBOR_TWO_BYTE_ARGUMENT
         initial_byte = self._get_initial_byte(
             self.FLOAT_AND_SIMPLE_MAJOR_TYPE, additional_info
         )

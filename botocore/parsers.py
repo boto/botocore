@@ -143,6 +143,38 @@ LOG = logging.getLogger(__name__)
 
 DEFAULT_TIMESTAMP_PARSER = parse_timestamp
 
+# CBOR major type for text strings (the upper three bits of the initial byte).
+_CBOR_MAJOR_TEXT = 3
+
+# Additional information occupies the lower five bits of the initial byte.
+_CBOR_ADDITIONAL_INFO_MASK = 0b00011111
+
+# Additional information values indicating how many bytes follow.
+_CBOR_ONE_BYTE_ARGUMENT = 24
+_CBOR_TWO_BYTE_ARGUMENT = 25
+_CBOR_FOUR_BYTE_ARGUMENT = 26
+_CBOR_EIGHT_BYTE_ARGUMENT = 27
+
+_CBOR_TAG_EPOCH = 1
+
+_CBOR_ARGUMENT_NUM_BYTES = {
+    _CBOR_ONE_BYTE_ARGUMENT: 1,
+    _CBOR_TWO_BYTE_ARGUMENT: 2,
+    _CBOR_FOUR_BYTE_ARGUMENT: 4,
+    _CBOR_EIGHT_BYTE_ARGUMENT: 8,
+}
+_CBOR_SIMPLE_VALUES = {
+    20: False,  # CBOR false
+    21: True,  # CBOR true
+    22: None,  # CBOR null
+    23: None,  # CBOR undefined
+}
+_CBOR_FLOAT_FORMATS = {
+    _CBOR_TWO_BYTE_ARGUMENT: ('>e', 2),
+    _CBOR_FOUR_BYTE_ARGUMENT: ('>f', 4),
+    _CBOR_EIGHT_BYTE_ARGUMENT: ('>d', 8),
+}
+
 
 class ResponseParserFactory:
     def __init__(self):
@@ -779,17 +811,6 @@ class BaseJSONParser(ResponseParser):
             return {'message': body}
 
 
-# Number of bytes that follow the initial byte for additional info 24-27.
-_CBOR_ARGUMENT_NUM_BYTES = {24: 1, 25: 2, 26: 4, 27: 8}
-_CBOR_SIMPLE_VALUES = {
-    20: False,  # CBOR false
-    21: True,  # CBOR true
-    22: None,  # CBOR null
-    23: None,  # CBOR undefined
-}
-_CBOR_FLOAT_FORMATS = {25: ('>e', 2), 26: ('>f', 4), 27: ('>d', 8)}
-
-
 class BaseCBORParser(ResponseParser):
     INDEFINITE_ITEM_ADDITIONAL_INFO = 31
     BREAK_CODE = 0xFF
@@ -803,8 +824,6 @@ class BaseCBORParser(ResponseParser):
         return self._decode_item(data, 0)[0]
 
     def _decode_item(self, data, pos):
-        # CBOR data is divided into "data items", and each data item starts
-        # with an initial byte that describes how the following bytes should be parsed
         try:
             initial_byte = data[pos]
         except IndexError:
@@ -815,33 +834,34 @@ class BaseCBORParser(ResponseParser):
         major_type = initial_byte >> 5
         additional_info = initial_byte & 0b00011111
 
-        # Major types are checked roughly in order of how often they appear
-        # in responses: strings and maps first.
-        if major_type == 3 or major_type == 2:
-            if additional_info < 24:
+        # Check common types first to reduce dispatch overhead. Integer
+        # literals are intentional here to avoid repeated global lookups.
+        if major_type == 3 or major_type == 2:  # text or byte string
+            if additional_info < 24:  # length is in the initial byte
                 # Decode short strings directly to avoid additional method
                 # calls on the common path.
                 end = pos + additional_info
                 if end > len(data):
                     raise self._end_of_stream_error()
                 value = data[pos:end]
-                if major_type == 3:
+                if major_type == 3:  # text string
                     value = value.decode('utf-8')
                 return value, end
             return self._decode_string(data, pos, major_type, additional_info)
-        if major_type == 5:
+        if major_type == 5:  # map
             return self._decode_map(data, pos, additional_info)
-        if major_type == 0:
-            if additional_info < 24:
+        if major_type == 0:  # unsigned integer
+            if additional_info < 24:  # value is in the initial byte
                 return additional_info, pos
             return self._decode_argument(data, pos, additional_info)
-        if major_type == 4:
+        if major_type == 4:  # array
             return self._decode_array(data, pos, additional_info)
-        if major_type == 7:
+        if major_type == 7:  # simple value or float
             return self._decode_simple_and_float(data, pos, additional_info)
-        if major_type == 1:
+        if major_type == 1:  # negative integer
             value, pos = self._decode_argument(data, pos, additional_info)
             return -1 - value, pos
+        # The remaining major type is 6 (tag).
         return self._decode_tag(data, pos, additional_info)
 
     def _decode_argument(self, data, pos, additional_info):
@@ -860,7 +880,6 @@ class BaseCBORParser(ResponseParser):
             raise self._end_of_stream_error()
         return int.from_bytes(data[pos:end], 'big'), end
 
-    # Major types 2 (byte string) and 3 (text string)
     def _decode_string(self, data, pos, major_type, additional_info):
         if additional_info == self.INDEFINITE_ITEM_ADDITIONAL_INFO:
             value, pos = self._decode_indefinite_string(data, pos)
@@ -872,7 +891,7 @@ class BaseCBORParser(ResponseParser):
                 raise self._end_of_stream_error()
             value = data[pos:end]
             pos = end
-        if major_type == 3:
+        if major_type == _CBOR_MAJOR_TEXT:
             value = value.decode('utf-8')
         return value, pos
 
@@ -881,7 +900,7 @@ class BaseCBORParser(ResponseParser):
         while not self._is_break_code(data, pos):
             if pos >= len(data):
                 raise self._end_of_stream_error()
-            additional_info = data[pos] & 0b00011111
+            additional_info = data[pos] & _CBOR_ADDITIONAL_INFO_MASK
             length, pos = self._decode_argument(data, pos + 1, additional_info)
             end = pos + length
             if end > len(data):
@@ -890,7 +909,6 @@ class BaseCBORParser(ResponseParser):
             pos = end
         return b''.join(chunks), pos + 1
 
-    # Major type 4 - lists
     def _decode_array(self, data, pos, additional_info):
         items = []
         if additional_info != self.INDEFINITE_ITEM_ADDITIONAL_INFO:
@@ -905,7 +923,6 @@ class BaseCBORParser(ResponseParser):
             pos += 1
         return items, pos
 
-    # Major type 5 - maps
     def _decode_map(self, data, pos, additional_info):
         items = {}
         if additional_info != self.INDEFINITE_ITEM_ADDITIONAL_INFO:
@@ -924,12 +941,11 @@ class BaseCBORParser(ResponseParser):
             pos += 1
         return items, pos
 
-    # Major type 6 is tags.  The only tag we currently support is tag 1 for unix
-    # timestamps
+    # Botocore currently supports only the epoch timestamp tag.
     def _decode_tag(self, data, pos, additional_info):
         tag, pos = self._decode_argument(data, pos, additional_info)
         value, pos = self._decode_item(data, pos)
-        if tag == 1:  # Epoch-based date/time in seconds
+        if tag == _CBOR_TAG_EPOCH:
             return self._parse_datetime(value), pos
         raise ResponseParserError(
             f"Found CBOR tag not supported by botocore: {tag}"
