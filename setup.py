@@ -29,7 +29,7 @@ requires = [
 ]
 
 extras_require = {
-    'crt': ['awscrt==0.38.0'],
+    'crt': ['awscrt==0.38.3'],
 }
 
 setup(
@@ -63,6 +63,7 @@ setup(
         'Programming Language :: Python :: 3.12',
         'Programming Language :: Python :: 3.13',
         'Programming Language :: Python :: 3.14',
+        'Programming Language :: Python :: 3.15',
         'Programming Language :: Python :: Free Threading :: 2 - Beta',
     ],
 )
