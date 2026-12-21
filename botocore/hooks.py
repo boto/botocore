@@ -626,7 +626,13 @@ class _PrefixTrie:
                         node_list.middle.remove(value)
                     elif value in node_list.last:
                         node_list.last.remove(value)
-                if not next_node['children'] and not next_node['values']:
+                # Intermediate nodes have ``None`` for their values, while
+                # leaf nodes hold a ``NodeList`` which is always truthy, so
+                # check the contained lists rather than the tuple itself.
+                node_values = next_node['values']
+                if not next_node['children'] and not (
+                    node_values and any(node_values)
+                ):
                     # Then this is a leaf node with no values so
                     # we can just delete this link from the parent node.
                     # This makes subsequent search faster in the case

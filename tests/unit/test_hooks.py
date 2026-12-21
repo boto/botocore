@@ -67,6 +67,32 @@ class TestHierarchicalEventEmitter(unittest.TestCase):
         self.emitter.emit('foo.bar.baz')
         self.assertEqual(calls, ['foo.bar.baz', 'foo.bar', 'foo'])
 
+    def test_unregister_prunes_leaf_nodes(self):
+        self.emitter.register('x.y', self.hook)
+        self.emitter.unregister('x.y', self.hook)
+        self.assertEqual(self.emitter._handlers._root['children'], {})
+
+    def test_unregister_keeps_nodes_with_remaining_handlers(self):
+        def other_hook(**kwargs):
+            pass
+
+        self.emitter.register('x.y', self.hook)
+        self.emitter.register('x.y', other_hook)
+        self.emitter.unregister('x.y', self.hook)
+        self.assertEqual(self.emitter.emit('x.y'), [(other_hook, None)])
+        self.emitter.unregister('x.y', other_hook)
+        self.assertEqual(self.emitter._handlers._root['children'], {})
+
+    def test_unregister_keeps_parent_with_registered_handler(self):
+        self.emitter.register('x', self.hook)
+        self.emitter.register('x.y', self.hook)
+        self.emitter.unregister('x.y', self.hook)
+        children = self.emitter._handlers._root['children']
+        self.assertEqual(list(children), ['x'])
+        self.assertEqual(children['x']['children'], {})
+        self.emitter.emit('x')
+        self.assertEqual(len(self.hook_calls), 1)
+
 
 class TestAliasedEmitter(unittest.TestCase):
     def setUp(self):
