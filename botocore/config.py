@@ -221,6 +221,27 @@ class Config:
 
         Defaults to False.
 
+    :type tcp_keepalive_idle: int
+    :param tcp_keepalive_idle: The time in seconds a connection must be idle
+        before the first TCP Keep-Alive probe is sent. Only used when
+        ``tcp_keepalive`` is enabled. Valid values are 1 or greater.
+
+        Defaults to None.
+
+    :type tcp_keepalive_interval: int
+    :param tcp_keepalive_interval: The time in seconds between TCP Keep-Alive
+        probes. Only used when ``tcp_keepalive`` is enabled. Valid values are
+        1 or greater.
+
+        Defaults to None.
+
+    :type tcp_keepalive_count: int
+    :param tcp_keepalive_count: The number of unanswered TCP Keep-Alive probes
+        before the connection is dropped. Only used when ``tcp_keepalive`` is
+        enabled. Valid values are 1 or greater.
+
+        Defaults to None.
+
     :type request_min_compression_size_bytes: int
     :param request_min_compression_size_bytes: The minimum size in bytes that a
         request body should be to trigger compression. Valid values range from
@@ -334,6 +355,9 @@ class Config:
             ('response_checksum_validation', None),
             ('account_id_endpoint_mode', None),
             ('auth_scheme_preference', None),
+            ('tcp_keepalive_idle', None),
+            ('tcp_keepalive_interval', None),
+            ('tcp_keepalive_count', None),
         ]
     )
 

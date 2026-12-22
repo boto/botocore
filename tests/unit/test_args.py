@@ -29,6 +29,17 @@ from botocore.useragent import UserAgentString
 from botocore.utils import PRIORITY_ORDERED_SUPPORTED_PROTOCOLS
 from tests import get_botocore_default_config_mapping, mock, unittest
 
+# The idle time option is named TCP_KEEPALIVE on macOS.
+TCP_KEEPIDLE = getattr(
+    socket, 'TCP_KEEPIDLE', getattr(socket, 'TCP_KEEPALIVE', None)
+)
+requires_tcp_keepalive_timing = unittest.skipIf(
+    TCP_KEEPIDLE is None
+    or not hasattr(socket, 'TCP_KEEPINTVL')
+    or not hasattr(socket, 'TCP_KEEPCNT'),
+    'TCP keep-alive timing options are not supported on this platform',
+)
+
 
 class TestCreateClientArgs(unittest.TestCase):
     def setUp(self):
@@ -289,6 +300,191 @@ class TestCreateClientArgs(unittest.TestCase):
                 socket_options=self.default_socket_options
                 + [(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)],
             )
+
+    @requires_tcp_keepalive_timing
+    def test_tcp_keepalive_timing_options_set(self):
+        with mock.patch('botocore.args.EndpointCreator') as m:
+            self.call_get_client_args(
+                client_config=Config(
+                    tcp_keepalive=True,
+                    tcp_keepalive_idle=60,
+                    tcp_keepalive_interval=30,
+                    tcp_keepalive_count=5,
+                ),
+            )
+            self.assert_create_endpoint_call(
+                m,
+                socket_options=self.default_socket_options
+                + [
+                    (socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1),
+                    (socket.IPPROTO_TCP, TCP_KEEPIDLE, 60),
+                    (socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 30),
+                    (socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 5),
+                ],
+            )
+
+    @unittest.skipUnless(
+        hasattr(socket, 'TCP_KEEPALIVE')
+        and not hasattr(socket, 'TCP_KEEPIDLE'),
+        'Only macOS names the idle time option TCP_KEEPALIVE',
+    )
+    def test_tcp_keepalive_idle_uses_tcp_keepalive_option_on_macos(self):
+        with mock.patch('botocore.args.EndpointCreator') as m:
+            self.call_get_client_args(
+                client_config=Config(
+                    tcp_keepalive=True, tcp_keepalive_idle=60
+                ),
+            )
+            self.assert_create_endpoint_call(
+                m,
+                socket_options=self.default_socket_options
+                + [
+                    (socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1),
+                    (socket.IPPROTO_TCP, socket.TCP_KEEPALIVE, 60),
+                ],
+            )
+
+    def test_tcp_keepalive_timing_options_skipped_if_unsupported(self):
+        unsupported_options = (('tcp_keepalive_idle', ('TCP_NOT_SUPPORTED',)),)
+        with mock.patch(
+            'botocore.args._TCP_KEEPALIVE_TIMING_OPTIONS', unsupported_options
+        ):
+            with mock.patch('botocore.args.EndpointCreator') as m:
+                self.call_get_client_args(
+                    client_config=Config(
+                        tcp_keepalive=True, tcp_keepalive_idle=60
+                    ),
+                )
+                self.assert_create_endpoint_call(
+                    m,
+                    socket_options=self.default_socket_options
+                    + [(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)],
+                )
+
+    @requires_tcp_keepalive_timing
+    def test_tcp_keepalive_timing_options_ignored_if_keepalive_disabled(self):
+        with mock.patch('botocore.args.EndpointCreator') as m:
+            self.call_get_client_args(
+                client_config=Config(
+                    tcp_keepalive_idle=60,
+                    tcp_keepalive_interval=30,
+                    tcp_keepalive_count=5,
+                ),
+            )
+            self.assert_create_endpoint_call(
+                m, socket_options=self.default_socket_options
+            )
+
+    @requires_tcp_keepalive_timing
+    def test_tcp_keepalive_timing_options_from_config_store(self):
+        self.config_store.set_config_variable('tcp_keepalive', True)
+        self.config_store.set_config_variable('tcp_keepalive_idle', '60')
+        self.config_store.set_config_variable('tcp_keepalive_interval', '30')
+        self.config_store.set_config_variable('tcp_keepalive_count', '5')
+        with mock.patch('botocore.args.EndpointCreator') as m:
+            self.call_get_client_args()
+            self.assert_create_endpoint_call(
+                m,
+                socket_options=self.default_socket_options
+                + [
+                    (socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1),
+                    (socket.IPPROTO_TCP, TCP_KEEPIDLE, 60),
+                    (socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 30),
+                    (socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 5),
+                ],
+            )
+
+    @requires_tcp_keepalive_timing
+    def test_tcp_keepalive_timing_options_environment_variables(self):
+        environ = {
+            'BOTOCORE_TCP_KEEPALIVE': 'true',
+            'BOTOCORE_TCP_KEEPALIVE_IDLE': '60',
+            'BOTOCORE_TCP_KEEPALIVE_INTERVAL': '30',
+            'BOTOCORE_TCP_KEEPALIVE_COUNT': '5',
+        }
+        with mock.patch.dict('os.environ', environ):
+            with mock.patch('botocore.args.EndpointCreator') as m:
+                self.call_get_client_args()
+                self.assert_create_endpoint_call(
+                    m,
+                    socket_options=self.default_socket_options
+                    + [
+                        (socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1),
+                        (socket.IPPROTO_TCP, TCP_KEEPIDLE, 60),
+                        (socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 30),
+                        (socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 5),
+                    ],
+                )
+
+    @requires_tcp_keepalive_timing
+    def test_tcp_keepalive_timing_client_config_overrides_config_store(self):
+        self.config_store.set_config_variable('tcp_keepalive_idle', '300')
+        with mock.patch('botocore.args.EndpointCreator') as m:
+            self.call_get_client_args(
+                client_config=Config(
+                    tcp_keepalive=True, tcp_keepalive_idle=60
+                ),
+            )
+            self.assert_create_endpoint_call(
+                m,
+                socket_options=self.default_socket_options
+                + [
+                    (socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1),
+                    (socket.IPPROTO_TCP, TCP_KEEPIDLE, 60),
+                ],
+            )
+
+    @requires_tcp_keepalive_timing
+    def test_tcp_keepalive_from_config_store_with_client_config_timing(self):
+        self.config_store.set_config_variable('tcp_keepalive', True)
+        with mock.patch('botocore.args.EndpointCreator') as m:
+            self.call_get_client_args(
+                client_config=Config(tcp_keepalive_idle=60),
+            )
+            self.assert_create_endpoint_call(
+                m,
+                socket_options=self.default_socket_options
+                + [
+                    (socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1),
+                    (socket.IPPROTO_TCP, TCP_KEEPIDLE, 60),
+                ],
+            )
+
+    def test_tcp_keepalive_timing_invalid_client_config_value(self):
+        for name in (
+            'tcp_keepalive_idle',
+            'tcp_keepalive_interval',
+            'tcp_keepalive_count',
+        ):
+            for value in (0, -1, 'abc', [60]):
+                with self.subTest(name=name, value=value):
+                    config = Config(tcp_keepalive=True, **{name: value})
+                    with self.assertRaises(exceptions.InvalidConfigError):
+                        self.call_get_client_args(client_config=config)
+
+    def test_tcp_keepalive_timing_invalid_config_store_value(self):
+        self.config_store.set_config_variable('tcp_keepalive', True)
+        for value in ('abc', '1.5', '0', '-1'):
+            with self.subTest(value=value):
+                self.config_store.set_config_variable(
+                    'tcp_keepalive_idle', value
+                )
+                with self.assertRaises(exceptions.InvalidConfigError):
+                    self.call_get_client_args()
+
+    def test_client_config_has_tcp_keepalive_timing_options(self):
+        client_args = self.call_get_client_args(
+            client_config=Config(
+                tcp_keepalive_idle=60,
+                tcp_keepalive_interval=30,
+                tcp_keepalive_count=5,
+            ),
+        )
+        self.assertEqual(client_args['client_config'].tcp_keepalive_idle, 60)
+        self.assertEqual(
+            client_args['client_config'].tcp_keepalive_interval, 30
+        )
+        self.assertEqual(client_args['client_config'].tcp_keepalive_count, 5)
 
     def test_client_config_has_use_dualstack_endpoint_flag(self):
         self._set_endpoint_bridge_resolve(metadata={'tags': ['dualstack']})

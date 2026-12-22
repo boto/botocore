@@ -1,0 +1,5 @@
+{
+  "type": "enhancement",
+  "category": "Config",
+  "description": "Add ``tcp_keepalive_idle``, ``tcp_keepalive_interval`` and ``tcp_keepalive_count`` to set TCP Keep-Alive probe timing when ``tcp_keepalive`` is enabled, so long-running requests survive idle timeouts such as the 350 second AWS NAT gateway timeout. They can be set on ``Config``, in the shared config file, or with the ``BOTOCORE_TCP_KEEPALIVE_IDLE``, ``BOTOCORE_TCP_KEEPALIVE_INTERVAL`` and ``BOTOCORE_TCP_KEEPALIVE_COUNT`` environment variables (`#2916 <https://github.com/boto/botocore/issues/2916>`__)"
+}
