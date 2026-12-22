@@ -75,6 +75,16 @@ TIMESTAMP_PRECISION_OPTIONS = (
     TIMESTAMP_PRECISION_LEGACY,
 )
 
+# Arguments below this value are stored in the initial byte itself.
+_CBOR_INLINE_ARGUMENT_LIMIT = 24
+# Additional information values indicating how many bytes follow.
+_CBOR_TWO_BYTE_ARGUMENT = 25
+_CBOR_FOUR_BYTE_ARGUMENT = 26
+_CBOR_EIGHT_BYTE_ARGUMENT = 27
+
+# Initial byte for a map (major type 5) with no argument bits set.
+_CBOR_MAP_HEAD = 0xA0
+
 
 def create_serializer(
     protocol_name,
@@ -526,6 +536,28 @@ class JSONSerializer(Serializer):
         self._serialize_type_float(serialized, value, shape, prefix)
 
 
+def _write_cbor_head(serialized, major_type, argument):
+    # The upper three bits encode the major type. The lower five bits
+    # encode arguments below 24 directly. Values 24 through 27 indicate
+    # that the argument follows in 1, 2, 4, or 8 bytes, respectively.
+    # Integer literals are intentional here to avoid repeated global lookups.
+    major_type_bits = major_type << 5
+    if argument < 24:
+        serialized.append(major_type_bits | argument)
+    elif argument < 256:
+        serialized.append(major_type_bits | 24)
+        serialized.append(argument)
+    elif argument < 65536:
+        serialized.append(major_type_bits | 25)
+        serialized += argument.to_bytes(2, "big")
+    elif argument < 4294967296:
+        serialized.append(major_type_bits | 26)
+        serialized += argument.to_bytes(4, "big")
+    else:
+        serialized.append(major_type_bits | 27)
+        serialized += argument.to_bytes(8, "big")
+
+
 class CBORSerializer(Serializer):
     UNSIGNED_INT_MAJOR_TYPE = 0
     NEGATIVE_INT_MAJOR_TYPE = 1
@@ -536,32 +568,37 @@ class CBORSerializer(Serializer):
     TAG_MAJOR_TYPE = 6
     FLOAT_AND_SIMPLE_MAJOR_TYPE = 7
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Cache bound writer methods to avoid constructing and looking up
+        # method names for each value.
+        self._writers = {}
+
     def _serialize_data_item(self, serialized, value, shape, key=None):
-        method = getattr(self, f'_serialize_type_{shape.type_name}')
-        if method is None:
-            raise ValueError(
-                f"Unrecognized C2J type: {shape.type_name}, unable to "
-                f"serialize request"
-            )
-        method(serialized, value, shape, key)
+        self._get_writer(shape.type_name)(serialized, value, shape, key)
+
+    def _get_writer(self, type_name):
+        writer = self._writers.get(type_name)
+        if writer is None:
+            writer = getattr(self, f'_serialize_type_{type_name}')
+            if writer is None:
+                raise ValueError(
+                    f"Unrecognized C2J type: {type_name}, unable to "
+                    f"serialize request"
+                )
+            self._writers[type_name] = writer
+        return writer
 
     def _serialize_type_integer(self, serialized, value, shape, key):
         if value >= 0:
-            major_type = self.UNSIGNED_INT_MAJOR_TYPE
+            _write_cbor_head(serialized, self.UNSIGNED_INT_MAJOR_TYPE, value)
         else:
-            major_type = self.NEGATIVE_INT_MAJOR_TYPE
             # The only differences in serializing negative and positive integers is
             # that for negative, we set the major type to 1 and set the value to -1
             # minus the value
-            value = -1 - value
-        additional_info, num_bytes = self._get_additional_info_and_num_bytes(
-            value
-        )
-        initial_byte = self._get_initial_byte(major_type, additional_info)
-        if num_bytes == 0:
-            serialized.extend(initial_byte)
-        else:
-            serialized.extend(initial_byte + value.to_bytes(num_bytes, "big"))
+            _write_cbor_head(
+                serialized, self.NEGATIVE_INT_MAJOR_TYPE, -1 - value
+            )
 
     def _serialize_type_long(self, serialized, value, shape, key):
         self._serialize_type_integer(serialized, value, shape, key)
@@ -573,104 +610,108 @@ class CBORSerializer(Serializer):
             # We support file-like objects for blobs; these already have been
             # validated to ensure they have a read method
             value = value.read()
-        length = len(value)
-        additional_info, num_bytes = self._get_additional_info_and_num_bytes(
-            length
-        )
-        initial_byte = self._get_initial_byte(
-            self.BLOB_MAJOR_TYPE, additional_info
-        )
-        if num_bytes == 0:
-            serialized.extend(initial_byte)
-        else:
-            serialized.extend(initial_byte + length.to_bytes(num_bytes, "big"))
+        _write_cbor_head(serialized, self.BLOB_MAJOR_TYPE, len(value))
         serialized.extend(value)
 
     def _serialize_type_string(self, serialized, value, shape, key):
         encoded = value.encode('utf-8')
         length = len(encoded)
-        additional_info, num_bytes = self._get_additional_info_and_num_bytes(
-            length
-        )
-        initial_byte = self._get_initial_byte(
-            self.STRING_MAJOR_TYPE, additional_info
-        )
-        if num_bytes == 0:
-            serialized.extend(initial_byte + encoded)
+        if length < 24:
+            # Short strings fit their length in the initial byte, avoiding
+            # a call to _write_cbor_head. 0x60 is major type 3 (text string).
+            serialized.append(0x60 | length)
         else:
-            serialized.extend(
-                initial_byte + length.to_bytes(num_bytes, "big") + encoded
-            )
+            _write_cbor_head(serialized, self.STRING_MAJOR_TYPE, length)
+        serialized += encoded
 
     def _serialize_type_list(self, serialized, value, shape, key):
-        length = len(value)
-        additional_info, num_bytes = self._get_additional_info_and_num_bytes(
-            length
-        )
-        initial_byte = self._get_initial_byte(
-            self.LIST_MAJOR_TYPE, additional_info
-        )
-        if num_bytes == 0:
-            serialized.extend(initial_byte)
-        else:
-            serialized.extend(initial_byte + length.to_bytes(num_bytes, "big"))
+        _write_cbor_head(serialized, self.LIST_MAJOR_TYPE, len(value))
+        member_shape = shape.member
+        writer = self._get_writer(member_shape.type_name)
         for item in value:
-            self._serialize_data_item(serialized, item, shape.member)
+            writer(serialized, item, member_shape, None)
 
     def _serialize_type_map(self, serialized, value, shape, key):
-        length = len(value)
-        additional_info, num_bytes = self._get_additional_info_and_num_bytes(
-            length
-        )
-        initial_byte = self._get_initial_byte(
-            self.MAP_MAJOR_TYPE, additional_info
-        )
-        if num_bytes == 0:
-            serialized.extend(initial_byte)
-        else:
-            serialized.extend(initial_byte + length.to_bytes(num_bytes, "big"))
+        _write_cbor_head(serialized, self.MAP_MAJOR_TYPE, len(value))
+        key_shape = shape.key
+        value_shape = shape.value
+        key_writer = self._get_writer(key_shape.type_name)
+        value_writer = self._get_writer(value_shape.type_name)
         for key_item, item in value.items():
-            self._serialize_data_item(serialized, key_item, shape.key)
-            self._serialize_data_item(serialized, item, shape.value)
+            key_writer(serialized, key_item, key_shape, None)
+            value_writer(serialized, item, value_shape, None)
 
     def _serialize_type_structure(self, serialized, value, shape, key):
         if key is not None:
             # For nested structures, we need to serialize the key first
             self._serialize_data_item(serialized, key, shape.key_shape)
 
-        # Remove `None` values from the dictionary
-        value = {k: v for k, v in value.items() if v is not None}
+        plan = shape._cache.get('cbor_structure_plan')
+        if plan is None:
+            plan = self._get_structure_plan(shape)
 
-        map_length = len(value)
-        additional_info, num_bytes = self._get_additional_info_and_num_bytes(
-            map_length
-        )
-        initial_byte = self._get_initial_byte(
-            self.MAP_MAJOR_TYPE, additional_info
-        )
-        if num_bytes == 0:
-            serialized.extend(initial_byte)
-        else:
-            serialized.extend(
-                initial_byte + map_length.to_bytes(num_bytes, "big")
+        # Reserve a map header using the input's key count to avoid a separate
+        # counting pass. Patch the count if any None values are skipped.
+        # CBOR permits headers wider than the minimum required.
+        size = len(value)
+        header_start = len(serialized)
+        _write_cbor_head(serialized, self.MAP_MAJOR_TYPE, size)
+        header_end = len(serialized)
+
+        map_length = 0
+        for member_key, member_value in value.items():
+            if member_value is None:
+                continue
+            map_length += 1
+            entry = plan.get(member_key)
+            if entry is None:
+                entry = self._add_structure_plan_entry(plan, shape, member_key)
+            encoded_key, member_shape = entry
+            serialized += encoded_key
+            self._get_writer(member_shape.type_name)(
+                serialized, member_value, member_shape, None
             )
 
-        members = shape.members
-        for member_key, member_value in value.items():
-            member_shape = members[member_key]
-            if 'name' in member_shape.serialization:
-                member_key = member_shape.serialization['name']
-            if member_value is not None:
-                self._serialize_type_string(serialized, member_key, None, None)
-                self._serialize_data_item(
-                    serialized, member_value, member_shape
-                )
+        if map_length != size:
+            if size < _CBOR_INLINE_ARGUMENT_LIMIT:
+                serialized[header_start] = _CBOR_MAP_HEAD | map_length
+            else:
+                num_bytes = header_end - header_start - 1
+                argument = map_length.to_bytes(num_bytes, "big")
+                serialized[header_start + 1 : header_end] = argument
+
+    def _get_structure_plan(self, shape):
+        # Cache encoded member names and resolved member shapes by model
+        # definition rather than shape instance. This lets recursive shapes
+        # such as DynamoDB's AttributeValue reuse the same plan at every depth.
+        #
+        # Resolved shapes are assumed to be read-only after their first use.
+        # Changes to cached member metadata are not reflected in later requests.
+        plans = vars(shape._shape_resolver).setdefault(
+            '_cbor_structure_plans', {}
+        )
+        members_definition = shape._shape_model.get('members')
+        # The definition is stored alongside the plan so its id can't be
+        # reused by another dict while the plan exists.
+        _, plan = plans.setdefault(
+            id(members_definition), (members_definition, {})
+        )
+        shape._cache['cbor_structure_plan'] = plan
+        return plan
+
+    def _add_structure_plan_entry(self, plan, shape, member_key):
+        # Build entries lazily to avoid encoding unused modeled members.
+        member_shape = shape.members[member_key]
+        wire_name = member_shape.serialization.get('name', member_key)
+        encoded_key = bytearray()
+        self._serialize_type_string(encoded_key, wire_name, None, None)
+        entry = (bytes(encoded_key), member_shape)
+        return plan.setdefault(member_key, entry)
 
     def _serialize_type_timestamp(self, serialized, value, shape, key):
         timestamp = self._convert_timestamp_to_str(value)
-        tag = 1  # Use tag 1 for unix timestamp
-        initial_byte = self._get_initial_byte(self.TAG_MAJOR_TYPE, tag)
-        serialized.extend(initial_byte)  # Tagging the timestamp
+        # Tag 1 marks the value as epoch-based date/time
+        _write_cbor_head(serialized, self.TAG_MAJOR_TYPE, 1)
         # Tag 1 permits either an integer or a floating-point epoch seconds
         # value; a float is used when sub-second precision is present.
         if isinstance(timestamp, float):
@@ -685,7 +726,7 @@ class CBORSerializer(Serializer):
             )  # Handle special values like NaN or Infinity
         else:
             initial_byte = self._get_initial_byte(
-                self.FLOAT_AND_SIMPLE_MAJOR_TYPE, 26
+                self.FLOAT_AND_SIMPLE_MAJOR_TYPE, _CBOR_FOUR_BYTE_ARGUMENT
             )
             serialized.extend(initial_byte + struct.pack(">f", value))
 
@@ -696,39 +737,13 @@ class CBORSerializer(Serializer):
             )  # Handle special values like NaN or Infinity
         else:
             initial_byte = self._get_initial_byte(
-                self.FLOAT_AND_SIMPLE_MAJOR_TYPE, 27
+                self.FLOAT_AND_SIMPLE_MAJOR_TYPE, _CBOR_EIGHT_BYTE_ARGUMENT
             )
             serialized.extend(initial_byte + struct.pack(">d", value))
 
     def _serialize_type_boolean(self, serialized, value, shape, key):
-        additional_info = 21 if value else 20
-        serialized.extend(
-            self._get_initial_byte(
-                self.FLOAT_AND_SIMPLE_MAJOR_TYPE, additional_info
-            )
-        )
-
-    def _get_additional_info_and_num_bytes(self, value):
-        # Values under 24 can be stored in the initial byte and don't need further
-        # encoding
-        if value < 24:
-            return value, 0
-        # Values between 24 and 255 (inclusive) can be stored in 1 byte and
-        # correspond to additional info 24
-        elif value < 256:
-            return 24, 1
-        # Values up to 65535 can be stored in two bytes and correspond to additional
-        # info 25
-        elif value < 65536:
-            return 25, 2
-        # Values up to 4294967296 can be stored in four bytes and correspond to
-        # additional info 26
-        elif value < 4294967296:
-            return 26, 4
-        # The maximum number of bytes in a definite length data items is 8 which
-        # to additional info 27
-        else:
-            return 27, 8
+        # 0xF5 and 0xF4 are the CBOR simple values true and false.
+        serialized.append(0xF5 if value else 0xF4)
 
     def _get_initial_byte(self, major_type, additional_info):
         # The highest order three bits are the major type, so we need to bitshift the
@@ -746,7 +761,7 @@ class CBORSerializer(Serializer):
         )
 
     def _get_bytes_for_special_numbers(self, value):
-        additional_info = 25
+        additional_info = _CBOR_TWO_BYTE_ARGUMENT
         initial_byte = self._get_initial_byte(
             self.FLOAT_AND_SIMPLE_MAJOR_TYPE, additional_info
         )
