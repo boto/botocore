@@ -466,17 +466,11 @@ def _assert_requests_equal(actual, expected, protocol, operation_model):
     # values to ensure we are properly testing things like
     if protocol == 'smithy-rpc-v2-cbor' and actual['body']:
         parser = RpcV2CBORParser()
-        actual_body_stream = parser.get_peekable_stream_from_bytes(
-            actual['body']
-        )
-        expected_body_stream = parser.get_peekable_stream_from_bytes(
-            base64.b64decode(expected['body'])
-        )
         actual_body = _convert_special_floats_to_string(
-            parser.parse_data_item(actual_body_stream)
+            parser._parse_cbor(actual['body'])
         )
         expected_body = _convert_special_floats_to_string(
-            parser.parse_data_item(expected_body_stream)
+            parser._parse_cbor(base64.b64decode(expected['body']))
         )
         assert_equal(actual_body, expected_body, 'Body value')
     elif 'body' in expected:
