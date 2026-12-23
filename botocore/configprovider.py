@@ -214,6 +214,24 @@ BOTOCORE_DEFAUT_SESSION_VARIABLES = {
         None,
         utils.ensure_boolean,
     ),
+    'tcp_keepalive_idle': (
+        'tcp_keepalive_idle',
+        'BOTOCORE_TCP_KEEPALIVE_IDLE',
+        None,
+        None,
+    ),
+    'tcp_keepalive_interval': (
+        'tcp_keepalive_interval',
+        'BOTOCORE_TCP_KEEPALIVE_INTERVAL',
+        None,
+        None,
+    ),
+    'tcp_keepalive_count': (
+        'tcp_keepalive_count',
+        'BOTOCORE_TCP_KEEPALIVE_COUNT',
+        None,
+        None,
+    ),
     's3_disable_express_session_auth': (
         's3_disable_express_session_auth',
         'AWS_S3_DISABLE_EXPRESS_SESSION_AUTH',
