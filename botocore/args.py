@@ -38,6 +38,14 @@ from botocore.utils import (
 
 logger = logging.getLogger(__name__)
 
+# Config option -> socket option names to try, in order. macOS names the
+# idle-time option TCP_KEEPALIVE instead of TCP_KEEPIDLE.
+_TCP_KEEPALIVE_TIMING_OPTIONS = (
+    ('tcp_keepalive_idle', ('TCP_KEEPIDLE', 'TCP_KEEPALIVE')),
+    ('tcp_keepalive_interval', ('TCP_KEEPINTVL',)),
+    ('tcp_keepalive_count', ('TCP_KEEPCNT',)),
+)
+
 
 VALID_REGIONAL_ENDPOINTS_CONFIG = [
     'legacy',
@@ -304,6 +312,9 @@ class ClientArgsCreator:
                 client_cert=client_config.client_cert,
                 inject_host_prefix=client_config.inject_host_prefix,
                 tcp_keepalive=client_config.tcp_keepalive,
+                tcp_keepalive_idle=client_config.tcp_keepalive_idle,
+                tcp_keepalive_interval=client_config.tcp_keepalive_interval,
+                tcp_keepalive_count=client_config.tcp_keepalive_count,
                 user_agent_extra=client_config.user_agent_extra,
                 user_agent_appid=client_config.user_agent_appid,
                 request_min_compression_size_bytes=(
@@ -591,7 +602,55 @@ class ClientArgsCreator:
 
         if client_keepalive:
             socket_options.append((socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1))
+            socket_options.extend(
+                self._compute_tcp_keepalive_timing_options(client_config)
+            )
         return socket_options
+
+    def _compute_tcp_keepalive_timing_options(self, client_config):
+        options = []
+        for config_name, option_names in _TCP_KEEPALIVE_TIMING_OPTIONS:
+            value = client_config and getattr(client_config, config_name)
+            if value is None:
+                value = self._config_store.get_config_variable(config_name)
+            if value is None:
+                continue
+            # The config store skips conversion for these values, so input
+            # validation must be done here regardless of where they came from.
+            value = self._validate_tcp_keepalive_timing_value(
+                config_name, value
+            )
+            option = None
+            for name in option_names:
+                if hasattr(socket, name):
+                    option = getattr(socket, name)
+                    break
+            if option is None:
+                logger.debug(
+                    'Ignoring %s: not supported on this platform.', config_name
+                )
+                continue
+            options.append((socket.IPPROTO_TCP, option, value))
+        return options
+
+    def _validate_tcp_keepalive_timing_value(self, config_name, value):
+        min_allowed_value = 1
+        error_msg_base = f'Invalid value "{value}" for {config_name}.'
+        try:
+            value = int(value)
+        except (ValueError, TypeError):
+            msg = (
+                f'{error_msg_base} Value must be an integer. '
+                f'Received {type(value)} instead.'
+            )
+            raise botocore.exceptions.InvalidConfigError(error_msg=msg)
+        if value < min_allowed_value:
+            msg = (
+                f'{error_msg_base} Value must be greater than or equal to '
+                f'{min_allowed_value}.'
+            )
+            raise botocore.exceptions.InvalidConfigError(error_msg=msg)
+        return value
 
     def _compute_retry_config(self, config_kwargs):
         self._compute_retry_max_attempts(config_kwargs)

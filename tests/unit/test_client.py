@@ -2193,6 +2193,16 @@ class TestConfig(unittest.TestCase):
         with self.assertRaises(InvalidRetryModeError):
             botocore.config.Config(retries={'mode': 'turbo-mode'})
 
+    def test_can_set_tcp_keepalive_timing_options(self):
+        config = botocore.config.Config(
+            tcp_keepalive_idle=60,
+            tcp_keepalive_interval=30,
+            tcp_keepalive_count=5,
+        )
+        self.assertEqual(config.tcp_keepalive_idle, 60)
+        self.assertEqual(config.tcp_keepalive_interval, 30)
+        self.assertEqual(config.tcp_keepalive_count, 5)
+
 
 class TestClientEndpointBridge(unittest.TestCase):
     def setUp(self):
