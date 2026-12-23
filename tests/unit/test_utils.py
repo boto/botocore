@@ -104,7 +104,14 @@ from botocore.utils import (
     switch_to_virtual_host_style,
     validate_jmespath_for_set,
 )
-from tests import FreezeTime, RawResponse, create_session, mock, unittest
+from tests import (
+    FreezeTime,
+    RawResponse,
+    create_session,
+    mock,
+    sha1_for_non_security_use_only,
+    unittest,
+)
 
 DATE = datetime.datetime(
     2021, 12, 10, 00, 00, 00, tzinfo=datetime.timezone.utc
@@ -3787,6 +3794,15 @@ class TestSSOTokenLoader(unittest.TestCase):
             session_name=self.session_name,
         )
         self.assertEqual(self.cached_token, access_token)
+
+    def test_cache_keys_do_not_need_sha1_for_security(self):
+        # Under an OpenSSL FIPS provider without SHA-1, hashlib.sha1() raises
+        # unless usedforsecurity=False is passed. The cache keys must not change.
+        with mock.patch(
+            'botocore.utils.hashlib.sha1', sha1_for_non_security_use_only
+        ):
+            self.test_can_load_token_exists()
+            self.test_can_load_token_exists_sso_session_name()
 
 
 @pytest.mark.parametrize(
