@@ -884,6 +884,9 @@ class SectionConfigProvider(BaseProvider):
                 section_config,
             )
             return None
+        if isinstance(section_config, dict):
+            # Copy so that overrides are not written to the session's config.
+            section_config = section_config.copy()
         for section_config_var, provider in self._override_providers.items():
             provider_val = provider.provide()
             if provider_val is not None:
