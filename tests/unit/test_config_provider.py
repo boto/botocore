@@ -637,6 +637,21 @@ class TestSectionConfigProvider(unittest.TestCase):
             },
         )
 
+    def test_provide_does_not_mutate_scoped_config(self):
+        scoped_config = {'mysection': {'section_var': 'section_val'}}
+        self.assert_provides_value(
+            config_file_values=scoped_config,
+            section_name='mysection',
+            override_providers={'override_var': ConstantProvider('override')},
+            expected_value={
+                'section_var': 'section_val',
+                'override_var': 'override',
+            },
+        )
+        self.assertEqual(
+            scoped_config, {'mysection': {'section_var': 'section_val'}}
+        )
+
 
 class TestSmartDefaults:
     def _template(self):
