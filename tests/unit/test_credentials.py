@@ -73,6 +73,7 @@ from tests import (
     IntegerRefresher,
     mock,
     requires_crt,
+    sha1_for_non_security_use_only,
     skip_if_crt,
     skip_if_windows,
     temporary_file,
@@ -540,6 +541,14 @@ class TestAssumeRoleCredentialFetcher(BaseEnvVar):
 
         self.assertEqual(response, expected_response)
         client_creator.assert_not_called()
+
+    def test_cache_key_does_not_need_sha1_for_security(self):
+        # Under an OpenSSL FIPS provider without SHA-1, sha1() raises unless
+        # usedforsecurity=False is passed. The cache key must not change.
+        with mock.patch.object(
+            credentials, 'sha1', sha1_for_non_security_use_only
+        ):
+            self.test_retrieves_from_cache()
 
     def test_cache_key_is_windows_safe(self):
         response = {
@@ -1045,6 +1054,14 @@ class TestAssumeRoleWithWebIdentityCredentialFetcher(BaseEnvVar):
 
         self.assertEqual(response, expected_response)
         client_creator.assert_not_called()
+
+    def test_cache_key_does_not_need_sha1_for_security(self):
+        # Under an OpenSSL FIPS provider without SHA-1, sha1() raises unless
+        # usedforsecurity=False is passed. The cache key must not change.
+        with mock.patch.object(
+            credentials, 'sha1', sha1_for_non_security_use_only
+        ):
+            self.test_retrieves_from_cache()
 
     def _fetcher_with_response(self, token, cache=None):
         response = {
@@ -4484,6 +4501,16 @@ class TestSSOCredentialFetcher(unittest.TestCase):
             },
         }
         self.assertEqual(self.cache[cache_key], expected_cached_credentials)
+
+    def test_cache_key_does_not_need_sha1_for_security(self):
+        # Under an OpenSSL FIPS provider without SHA-1, sha1() raises unless
+        # usedforsecurity=False is passed. The cache key must not change.
+        with mock.patch.object(
+            credentials, 'sha1', sha1_for_non_security_use_only
+        ):
+            # setUp builds the fetcher, and so its cache key, so redo it here.
+            self.setUp()
+            self.test_can_fetch_credentials()
 
     def test_missing_expiration_raises_error_naming_field(self):
         responses = {

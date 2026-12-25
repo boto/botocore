@@ -14,6 +14,7 @@
 import binascii
 import contextlib
 import datetime
+import hashlib
 import os
 import platform
 import random
@@ -159,6 +160,21 @@ def temporary_file(mode):
             yield f
     finally:
         shutil.rmtree(temporary_directory)
+
+
+_sha1 = hashlib.sha1
+
+
+def sha1_for_non_security_use_only(data=b'', *, usedforsecurity=True):
+    """Stand-in for hashlib.sha1 under an OpenSSL FIPS provider without SHA-1.
+
+    With such a provider and ``default_properties = fips=yes``, hashlib.sha1()
+    raises unless the caller passes ``usedforsecurity=False``, which lets
+    OpenSSL take SHA-1 from a non-FIPS implementation. The digest is the same.
+    """
+    if usedforsecurity:
+        raise ValueError('[digital envelope routines] unsupported')
+    return _sha1(data, usedforsecurity=False)
 
 
 class BaseEnvVar(unittest.TestCase):
