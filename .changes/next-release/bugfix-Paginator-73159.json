@@ -1,0 +1,5 @@
+{
+  "type": "bugfix",
+  "category": "Paginator",
+  "description": "Preserve secondary result keys when resuming pagination at a page boundary."
+}

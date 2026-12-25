@@ -403,27 +403,27 @@ class PageIterator:
         else:
             data = None
         set_value_from_jmespath(parsed, primary_result_key.expression, data)
-        # We also need to truncate any secondary result keys
-        # because they were not truncated in the previous last
-        # response.
-        for token in self.result_keys:
-            if token == primary_result_key:
-                continue
-            sample = token.search(parsed)
-            if isinstance(sample, list):
-                empty_value = []
-            elif isinstance(sample, str):
-                empty_value = ''
-            elif isinstance(sample, (int, float)):
-                # Even though we may be resuming from a truncated page, we
-                # still start from the actual numeric secondary result. For
-                # DynamoDB's Count/ScannedCount, this will still show how many
-                # items the server evaluated, even if the client is truncating
-                # due to a StartingToken.
-                empty_value = sample
-            else:
-                empty_value = None
-            set_value_from_jmespath(parsed, token.expression, empty_value)
+        # We also need to truncate any secondary result keys if the page was
+        # partially returned with the previous response.
+        if starting_truncation > 0:
+            for token in self.result_keys:
+                if token == primary_result_key:
+                    continue
+                sample = token.search(parsed)
+                if isinstance(sample, list):
+                    empty_value = []
+                elif isinstance(sample, str):
+                    empty_value = ''
+                elif isinstance(sample, (int, float)):
+                    # Even though we may be resuming from a truncated page, we
+                    # still start from the actual numeric secondary result. For
+                    # DynamoDB's Count/ScannedCount, this will still show how
+                    # many items the server evaluated, even if the client is
+                    # truncating due to a StartingToken.
+                    empty_value = sample
+                else:
+                    empty_value = None
+                set_value_from_jmespath(parsed, token.expression, empty_value)
         return starting_truncation
 
     def _truncate_response(

@@ -1217,6 +1217,77 @@ class TestMultipleResultKeys(unittest.TestCase):
             {"Users": ["User2"], "Groups": [], "NextToken": expected_token},
         )
 
+    def test_resume_at_page_boundary_keeps_secondary_keys(self):
+        paginator = Paginator(
+            self.method,
+            {
+                "output_token": "Marker",
+                "input_token": "Marker",
+                "result_key": ["Users", "Groups", "Label"],
+            },
+            self.model,
+        )
+        first_page = {
+            "Users": ["User1", "User2"],
+            "Groups": ["Group1", "Group2"],
+            "Label": "page1",
+            "Marker": "m1",
+        }
+        second_page = {
+            "Users": ["User3", "User4"],
+            "Groups": ["Group3", "Group4"],
+            "Label": "page2",
+        }
+        self.method.return_value = first_page
+        first = paginator.paginate(
+            PaginationConfig={'MaxItems': 2}
+        ).build_full_result()
+
+        self.method.return_value = second_page
+        resumed = paginator.paginate(
+            PaginationConfig={'StartingToken': first['NextToken']}
+        ).build_full_result()
+
+        self.assertEqual(
+            resumed,
+            {
+                "Users": ["User3", "User4"],
+                "Groups": ["Group3", "Group4"],
+                "Label": "page2",
+            },
+        )
+
+    def test_resume_mid_page_clears_secondary_keys(self):
+        paginator = Paginator(
+            self.method,
+            {
+                "output_token": "Marker",
+                "input_token": "Marker",
+                "result_key": ["Users", "Groups", "Label"],
+            },
+            self.model,
+        )
+        self.method.return_value = {
+            "Users": ["User1", "User2"],
+            "Groups": ["Group1", "Group2"],
+            "Label": "page1",
+        }
+        starting_token = encode_token(
+            {"Marker": None, "boto_truncate_amount": 1}
+        )
+
+        resumed = paginator.paginate(
+            PaginationConfig={
+                'MaxItems': 1,
+                'StartingToken': starting_token,
+            }
+        ).build_full_result()
+
+        self.assertEqual(
+            resumed,
+            {"Users": ["User2"], "Groups": [], "Label": ""},
+        )
+
     def test_resume_with_secondary_result_as_string(self):
         self.method.return_value = {"Users": ["User1", "User2"], "Groups": "a"}
         starting_token = encode_token(
@@ -1676,8 +1747,10 @@ class TestDeprecatedStartingToken(unittest.TestCase):
         ]
         self.method.side_effect = responses
         pagination_config = {'StartingToken': 'm0'}
+        # This token resumes at a page boundary, so the first resumed page's
+        # secondary result was not returned by an earlier request.
         expected = {
-            'Groups': ['Group2', 'Group3'],
+            'Groups': ['Group1', 'Group2', 'Group3'],
             'Users': ['User1', 'User2', 'User3', 'User4', 'User5'],
         }
         self.assert_pagination_result(
