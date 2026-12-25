@@ -704,7 +704,11 @@ def fix_route53_ids(params, model, **kwargs):
     ]
 
     for name in members:
-        if name in params:
+        # Only string IDs can carry a prefix to strip. Leave non-string
+        # values (e.g. an explicit None) untouched so parameter
+        # validation reports the type error instead of this handler
+        # raising AttributeError.
+        if name in params and isinstance(params[name], str):
             orig_value = params[name]
             params[name] = orig_value.split('/')[-1]
             logger.debug('%s %s -> %s', name, orig_value, params[name])

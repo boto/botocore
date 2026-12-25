@@ -698,6 +698,46 @@ class TestHandlers(BaseSessionTest):
 
         self.assertEqual(params['HostedZoneId'], '/hostedzone/ABC123')
 
+    def test_route53_resource_id_non_string_left_alone(self):
+        # Non-string IDs (e.g. an explicit None) must not crash the
+        # handler with AttributeError/TypeError; they are left untouched
+        # so parameter validation can report the real type error.
+        event = 'before-parameter-build.route53.GetHostedZone'
+        operation_def = {
+            'name': 'GetHostedZone',
+            'input': {'shape': 'GetHostedZoneInput'},
+        }
+        service_def = {
+            'metadata': {},
+            'shapes': {
+                'GetHostedZoneInput': {
+                    'type': 'structure',
+                    'members': {
+                        'HostedZoneId': {'shape': 'ResourceId'},
+                        'DelegationSetId': {'shape': 'DelegationSetId'},
+                    },
+                },
+                'ResourceId': {'type': 'string'},
+                'DelegationSetId': {'type': 'string'},
+            },
+        }
+        model = OperationModel(operation_def, ServiceModel(service_def))
+
+        for bad_value in [None, 12345, b'/hostedzone/ABC123']:
+            params = {'HostedZoneId': bad_value}
+            self.session.emit(event, params=params, model=model)
+            self.assertEqual(params['HostedZoneId'], bad_value)
+
+        # A valid string ID in the same call is still normalized, while
+        # a non-string sibling is left alone.
+        params = {
+            'HostedZoneId': '/hostedzone/ABC123',
+            'DelegationSetId': None,
+        }
+        self.session.emit(event, params=params, model=model)
+        self.assertEqual(params['HostedZoneId'], 'ABC123')
+        self.assertIsNone(params['DelegationSetId'])
+
     def test_run_instances_userdata(self):
         user_data = 'This is a test'
         b64_user_data = base64.b64encode(user_data.encode('latin-1')).decode(
