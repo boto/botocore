@@ -983,14 +983,15 @@ def percent_encode_sequence(mapping, safe=SAFE_CHARS):
     else:
         pairs = mapping
     for key, value in pairs:
+        encoded_key = percent_encode(key, safe=safe)
         if isinstance(value, list):
             for element in value:
                 encoded_pairs.append(
-                    f'{percent_encode(key)}={percent_encode(element)}'
+                    f'{encoded_key}={percent_encode(element, safe=safe)}'
                 )
         else:
             encoded_pairs.append(
-                f'{percent_encode(key)}={percent_encode(value)}'
+                f'{encoded_key}={percent_encode(value, safe=safe)}'
             )
     return '&'.join(encoded_pairs)
 
