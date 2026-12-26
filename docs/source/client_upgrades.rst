@@ -23,7 +23,7 @@ Below is an example of the old interface:
     list_objects = s3.get_operation('ListObjects')
     http, response = list_objects.call(endpoint, Bucket='amzn-s3-demo-bucket')
     if http.status_code == 200:
-        print("Contents: %s" % response['Contents])
+        print("Contents: %s" % response['Contents'])
     else:
         print("API call failed, status code: %s, error: %s" % (
             http.status_code, http.content))
