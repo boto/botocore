@@ -1,0 +1,5 @@
+{
+  "type": "bugfix",
+  "category": "retries",
+  "description": "Adaptive retry mode no longer stalls requests or drops its send rate when the system clock is set back: the client-side rate limiter now measures elapsed time with a monotonic clock (fixes `#3890 <https://github.com/boto/botocore/issues/3890>`__)."
+}
