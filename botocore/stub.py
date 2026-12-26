@@ -163,6 +163,21 @@ class Stubber:
             service_response = s3.list_objects(Bucket='test-bucket')
 
         assert service_response == response
+
+    To test a high-level helper, attach the stubber to the client the helper
+    uses and queue stubs for the underlying service operations in call order.
+    For example, when a Boto3 S3 client's ``download_file`` calls
+    ``head_object`` to fetch object metadata, queue an error for
+    ``head_object`` to simulate a failed lookup::
+
+        stubber.add_client_error(
+            'head_object',
+            service_error_code='404',
+            http_status_code=404,
+            expected_params={'Bucket': 'test-bucket', 'Key': 'test.txt'},
+        )
+
+    The operations a helper calls can vary with its configuration.
     """
 
     def __init__(self, client):
