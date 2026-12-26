@@ -24,7 +24,7 @@ def find_version(*file_paths):
 
 requires = [
     'jmespath>=0.7.1,<2.0.0',
-    'python-dateutil>=2.1,<5',
+    'python-dateutil>=2.7,<5',
     'urllib3>=1.25.4,!=2.2.0,<3',
 ]
 
