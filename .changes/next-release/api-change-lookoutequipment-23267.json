@@ -1,0 +1,5 @@
+{
+  "type": "api-change",
+  "category": "``lookoutequipment``",
+  "description": "The Lookout for Equipment client has been removed following the deprecation of the service."
+}
