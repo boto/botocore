@@ -581,7 +581,10 @@ def handle_checksum_body(http_response, response, context, operation_model):
         if "-" in headers[header_name]:
             continue
 
-        if operation_model.has_streaming_output:
+        if (
+            operation_model.has_streaming_output
+            and response.get("status_code", 200) < 300
+        ):
             response["body"] = _handle_streaming_response(
                 http_response, response, algorithm
             )
