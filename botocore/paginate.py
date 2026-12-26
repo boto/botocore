@@ -254,7 +254,8 @@ class PageIterator:
 
     def __iter__(self):
         current_kwargs = self._op_kwargs
-        previous_next_token = None
+        seen_next_tokens = set()
+        seen_unhashable_tokens = []
         next_token = {key: None for key in self._input_token}
         if self._starting_token is not None:
             # If the starting token exists, populate the next_token with the
@@ -319,16 +320,25 @@ class PageIterator:
                     # next token to be the resume token.
                     self.resume_token = next_token
                     break
-                if (
-                    previous_next_token is not None
-                    and previous_next_token == next_token
-                ):
+                try:
+                    token_key = json.dumps(next_token, sort_keys=True)
+                except TypeError:
+                    token_key = None
+                already_seen = (
+                    token_key in seen_next_tokens
+                    if token_key is not None
+                    else next_token in seen_unhashable_tokens
+                )
+                if already_seen:
                     message = (
                         f"The same next token was received twice: {next_token}"
                     )
                     raise PaginationError(message=message)
                 self._inject_token_into_kwargs(current_kwargs, next_token)
-                previous_next_token = next_token
+                if token_key is not None:
+                    seen_next_tokens.add(token_key)
+                else:
+                    seen_unhashable_tokens.append(next_token)
 
     def search(self, expression):
         """Applies a JMESPath expression to a paginator
