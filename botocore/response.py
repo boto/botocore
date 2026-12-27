@@ -153,14 +153,54 @@ class StreamingBody(IOBase):
         This is achieved by reading chunk of bytes (of size chunk_size) at a
         time from the raw stream, and then yielding lines from there.
         """
-        pending = b''
+        pending = []
+        trailing_cr = False
         for chunk in self.iter_chunks(chunk_size):
-            lines = (pending + chunk).splitlines(True)
+            if trailing_cr:
+                if chunk.startswith(b"\n"):
+                    if keepends:
+                        pending.append(b"\n")
+                        yield b"".join(pending)
+                    else:
+                        yield b"".join(pending)[:-1]
+                    pending = []
+                    trailing_cr = False
+                    chunk = chunk[1:]
+                    if not chunk:
+                        continue
+                else:
+                    line = b"".join(pending)
+                    yield line if keepends else line[:-1]
+                    pending = []
+                    trailing_cr = False
+
+            lines = chunk.splitlines(True)
             for line in lines[:-1]:
-                yield line.splitlines(keepends)[0]
-            pending = lines[-1]
+                if pending:
+                    pending.append(line)
+                    full = b"".join(pending)
+                    pending = []
+                    yield full.splitlines(keepends)[0]
+                else:
+                    yield line.splitlines(keepends)[0]
+
+            last = lines[-1]
+            if last.endswith(b"\r"):
+                pending.append(last)
+                trailing_cr = True
+            elif len(last.splitlines(False)[0]) < len(last):
+                if pending:
+                    pending.append(last)
+                    full = b"".join(pending)
+                    pending = []
+                    yield full.splitlines(keepends)[0]
+                else:
+                    yield last.splitlines(keepends)[0]
+            else:
+                pending.append(last)
+
         if pending:
-            yield pending.splitlines(keepends)[0]
+            yield b"".join(pending).splitlines(keepends)[0]
 
     def iter_chunks(self, chunk_size=_DEFAULT_CHUNK_SIZE):
         """Return an iterator to yield chunks of chunk_size bytes from the raw
