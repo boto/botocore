@@ -508,5 +508,11 @@ class Config:
         # Merge in the user provided options from the other config
         config_options.update(other_config._user_provided_options)
 
+        # Copy dict-valued options so mutating the merged config does not
+        # mutate either input config.
+        for key, value in config_options.items():
+            if isinstance(value, dict):
+                config_options[key] = copy.deepcopy(value)
+
         # Return a new config object with the merged properties.
         return Config(**config_options)
