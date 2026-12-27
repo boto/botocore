@@ -172,6 +172,42 @@ class TestStubber(unittest.TestCase):
         with self.assertRaises(ParamValidationError):
             self.stubber.add_response('TestOperation', {'foo': 'bar'})
 
+    def test_event_stream_validation(self):
+        self.client.meta.service_model = ServiceModel(
+            {
+                'operations': {
+                    'foo': {'name': 'foo', 'output': {'shape': 'Out'}}
+                },
+                'shapes': {
+                    'Out': {
+                        'type': 'structure',
+                        'required': ['Events', 'Count'],
+                        'members': {
+                            'Events': {'shape': 'Stream'},
+                            'Count': {'shape': 'Integer'},
+                        },
+                    },
+                    'Stream': {
+                        'type': 'structure',
+                        'eventstream': True,
+                        'members': {'Value': {'shape': 'Integer'}},
+                    },
+                    'Integer': {'type': 'integer'},
+                },
+            }
+        )
+        for events in ([], ({'Value': 1},), {'Value': 1}):
+            self.stubber.add_response('foo', {'Events': events, 'Count': 1})
+        for response in (
+            {'Events': []},
+            {'Events': [], 'Count': 'wrong'},
+            {'Events': [[{'Value': 1}]], 'Count': 1},
+            {'Events': [{'Unknown': 1}], 'Count': 1},
+        ):
+            with self.subTest(response=response):
+                with self.assertRaises(ParamValidationError):
+                    self.stubber.add_response('foo', response)
+
     def test_get_response(self):
         service_response = {'bar': 'baz'}
         self.stubber.add_response('foo', service_response)

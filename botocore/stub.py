@@ -21,7 +21,22 @@ from botocore.exceptions import (
     StubResponseError,
     UnStubbedResponseError,
 )
-from botocore.validate import validate_parameters
+from botocore.validate import ParamValidator, validate_parameters
+
+
+class _EventStreamResponseValidator(ParamValidator):
+    def _validate_structure(self, params, shape, errors, name):
+        # The model describes a single event. Only expand concrete sequences
+        # so validation never consumes a one-shot iterator.
+        if shape.serialization.get('eventstream') and isinstance(
+            params, (list, tuple)
+        ):
+            for index, event in enumerate(params):
+                super()._validate_structure(
+                    event, shape, errors, f'{name}[{index}]'
+                )
+        else:
+            super()._validate_structure(params, shape, errors, name)
 
 
 class _ANY:
@@ -235,7 +250,9 @@ class Stubber:
         :type method: str
 
         :param service_response: A dict response stub. Provided parameters will
-            be validated against the service model.
+            be validated against the service model. For an event stream,
+            provide a list or tuple of event dictionaries. The sequence is
+            returned as supplied, without emulating a live stream.
         :type service_response: dict
 
         :param expected_params: A dictionary of the expected parameters to
@@ -437,7 +454,18 @@ class Stubber:
             response = copy.copy(service_response)
             del response['ResponseMetadata']
 
-        self._validate_response(output_shape, response)
+        if (
+            output_shape is not None
+            and isinstance(response, dict)
+            and output_shape.event_stream_name in response
+        ):
+            report = _EventStreamResponseValidator().validate(
+                response, output_shape
+            )
+            if report.has_errors():
+                raise ParamValidationError(report=report.generate_report())
+        else:
+            self._validate_response(output_shape, response)
 
     def _validate_response(self, shape, response):
         if shape is not None:
