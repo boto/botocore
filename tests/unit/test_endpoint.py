@@ -432,12 +432,27 @@ class TestEndpointCreator(unittest.TestCase):
         self.assertEqual(endpoint.host, 'https://[100:0:2::61]:7480')
 
     def test_raises_error_with_invalid_url(self):
-        with pytest.raises(ValueError):
+        with pytest.raises(
+            ValueError,
+            match=r'^Invalid endpoint: https://\*\.aws\.amazon\.com/$',
+        ):
             self.creator.create_endpoint(
                 self.service_model,
                 region_name='us-east-1',
                 endpoint_url='https://*.aws.amazon.com/',
             )
+
+    def test_missing_scheme_suggests_http_or_https(self):
+        for url in ('vpce.example.com', 'localhost:4566', '[::1]:4566'):
+            with self.subTest(url=url):
+                with pytest.raises(ValueError) as exc:
+                    self.creator.create_endpoint(
+                        self.service_model,
+                        region_name='us-east-1',
+                        endpoint_url=url,
+                    )
+                self.assertIn(f'Invalid endpoint: {url}', str(exc.value))
+                self.assertIn('https:// or http://', str(exc.value))
 
     def test_create_endpoint_with_default_timeout(self):
         self.creator.create_endpoint(
