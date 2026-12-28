@@ -4556,7 +4556,8 @@ class TestSSOCredentialFetcher(unittest.TestCase):
             2018, 10, 19, 12, 26, 40, tzinfo=tzutc()
         )
         with self.assertRaises(botocore.exceptions.UnauthorizedSSOTokenError):
-            self.fetcher.fetch_credentials()
+            with self.stubber:
+                self.fetcher.fetch_credentials()
 
     @mock.patch('botocore.credentials.register_feature_ids')
     def test_feature_ids_registered_during_get_credentials(
