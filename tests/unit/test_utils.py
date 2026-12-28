@@ -665,6 +665,17 @@ class TestParseTimestamps(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 parse_timestamp(0)
 
+    def test_parse_timestamp_fallback_tries_each_tzinfo(self):
+        # On Windows, tzlocal can fail where tzwinlocal works.
+        failing_tzinfo = mock.Mock(side_effect=OSError())
+        failing_tzinfo.__name__ = 'tzlocal'
+        tzinfo_options = mock.MagicMock(return_value=(failing_tzinfo, tzutc))
+
+        with mock.patch('botocore.utils.get_tzinfo_options', tzinfo_options):
+            with self.mocked_fromtimestamp_that_raises(OverflowError):
+                parsed = parse_timestamp(0)
+        self.assertEqual(parsed, datetime.datetime(1970, 1, 1, tzinfo=tzutc()))
+
     @contextmanager
     def mocked_fromtimestamp_that_raises(self, exception_type):
         class MockDatetime(datetime.datetime):

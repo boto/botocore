@@ -1084,16 +1084,16 @@ def parse_timestamp(value):
     except (TypeError, ValueError):
         pass
     else:
-        try:
-            for tzinfo in tzinfo_options:
+        for tzinfo in tzinfo_options:
+            try:
                 return _epoch_seconds_to_datetime(numeric_value, tzinfo=tzinfo)
-        except (OSError, OverflowError) as e:
-            logger.debug(
-                'Unable to parse timestamp using fallback method with "%s" '
-                'timezone info.',
-                tzinfo.__name__,
-                exc_info=e,
-            )
+            except (OSError, OverflowError) as e:
+                logger.debug(
+                    'Unable to parse timestamp using fallback method with '
+                    '"%s" timezone info.',
+                    tzinfo.__name__,
+                    exc_info=e,
+                )
     raise RuntimeError(
         f'Unable to calculate correct timezone offset for "{value}"'
     )

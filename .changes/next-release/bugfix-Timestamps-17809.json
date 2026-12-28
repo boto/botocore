@@ -1,0 +1,5 @@
+{
+  "type": "bugfix",
+  "category": "Timestamps",
+  "description": "Try every timezone option in the epoch fallback of ``parse_timestamp``, so Windows falls back to ``tzwinlocal`` when ``tzlocal`` fails."
+}
