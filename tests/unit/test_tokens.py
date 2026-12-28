@@ -559,3 +559,43 @@ class TokenProviderChainTest(unittest.TestCase):
         provider_chain = TokenProviderChain([self.provider1])
         with pytest.raises(UnknownTokenProviderError):
             provider_chain.get_provider('nonexistent')
+
+
+def test_sso_token_provider_refreshes_token_saved_to_in_memory_cache():
+    config = {
+        "profiles": {"test": {"sso_session": "admin"}},
+        "sso_sessions": {
+            "admin": {
+                "sso_region": "us-west-2",
+                "sso_start_url": "https://d-123.awsapps.com/start",
+            }
+        },
+    }
+    cache_key = "d033e22ae348aeb5660fc2140aec35850c4da997"
+    token_cache = {
+        cache_key: {
+            "accessToken": "cachedtoken",
+            "expiresAt": "2021-12-25T13:00:00Z",
+            "clientId": "clientid",
+            "clientSecret": "YSBzZWNyZXQ=",
+            "registrationExpiresAt": "2022-12-25T13:30:00Z",
+            "refreshToken": "cachedrefreshtoken",
+        }
+    }
+    mock_session = _create_mock_session(config)
+    mock_sso_oidc = mock.Mock()
+    mock_sso_oidc.create_token.return_value = {
+        "accessToken": "newtoken",
+        "expiresIn": 60,
+        "refreshToken": "newrefreshtoken",
+    }
+    mock_session.create_client.return_value = mock_sso_oidc
+    now = dateutil.parser.parse("2021-12-25T12:55:00Z")
+    resolver = SSOTokenProvider(
+        mock_session, token_cache, time_fetcher=lambda: now
+    )
+
+    resolver.load_token().get_frozen_token()
+    # The in-memory cache now holds expiresAt as a datetime.
+    assert resolver.load_token().get_frozen_token().token == "newtoken"
+    assert mock_sso_oidc.create_token.call_count == 2

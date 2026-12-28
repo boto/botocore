@@ -385,7 +385,9 @@ class SSOTokenProvider:
         session_name = self._sso_config["session_name"]
         logger.info("Loading cached SSO token for %s", session_name)
         token_dict = self._token_loader(start_url, session_name=session_name)
-        expiration = dateutil.parser.parse(token_dict["expiresAt"])
+        expiration = token_dict["expiresAt"]
+        if not isinstance(expiration, datetime):
+            expiration = dateutil.parser.parse(expiration)
         logger.debug("Cached SSO token expires at %s", expiration)
 
         remaining = total_seconds(expiration - self._now())
