@@ -69,6 +69,28 @@ class TestTokenDecoder(unittest.TestCase):
         expected = {'foo': {'bar': b'baz', 'bin': b'bam'}}
         self.assertEqual(self.decoder.decode(token), expected)
 
+    def test_decode_malformed_tokens_raise_value_error(self):
+        malformed_payloads = [
+            ["list", "root"],
+            123,
+            "string-root",
+            None,
+            {"foo": "bar", "boto_encoded_keys": "not-a-list"},
+            {"foo": "bar", "boto_encoded_keys": [[]]},
+            {"foo": "bar", "boto_encoded_keys": ["not-a-list-path"]},
+            {"foo": "bar", "boto_encoded_keys": [["missing"]]},
+            {"foo": 5, "boto_encoded_keys": [["foo"]]},
+            {"foo": [], "boto_encoded_keys": [["foo", 0]]},
+            {"foo": 5, "boto_encoded_keys": [["foo", "bar"]]},
+        ]
+        for payload in malformed_payloads:
+            token = base64.b64encode(
+                json.dumps(payload).encode('utf-8')
+            ).decode('utf-8')
+            with self.subTest(payload=payload):
+                with self.assertRaises(ValueError):
+                    self.decoder.decode(token)
+
 
 class TestPaginatorModel(unittest.TestCase):
     def setUp(self):
@@ -759,6 +781,32 @@ class TestStartingTokenKeyFiltering(unittest.TestCase):
             self.method.call_args_list,
             [mock.call(Bucket='mine', Marker=starting_token)],
         )
+
+    def test_malformed_encoded_keys_token_falls_back_to_opaque_token(self):
+        malformed_payloads = [
+            {"Marker": "abc", "boto_encoded_keys": [["Nada"]]},
+            {"Marker": 5, "boto_encoded_keys": [["Marker"]]},
+            {"Marker": [], "boto_encoded_keys": [["Marker", 0]]},
+            {"Marker": "abc", "boto_encoded_keys": [[]]},
+            123,
+            "opaque-json-string",
+        ]
+        for payload in malformed_payloads:
+            self.method.reset_mock()
+            self.method.return_value = {"Users": ["User1"]}
+            starting_token = base64.b64encode(
+                json.dumps(payload).encode('utf-8')
+            ).decode('utf-8')
+            with self.subTest(payload=payload):
+                pages = self.paginator.paginate(
+                    Bucket='mine',
+                    PaginationConfig={'StartingToken': starting_token},
+                )
+                list(pages)
+                self.assertEqual(
+                    self.method.call_args_list,
+                    [mock.call(Bucket='mine', Marker=starting_token)],
+                )
 
     def test_deprecated_token_unchanged(self):
         self.method.return_value = {"Users": ["User1"]}
