@@ -4547,6 +4547,17 @@ class TestSSOCredentialFetcher(unittest.TestCase):
             fetcher.fetch_credentials()
         self.assertFalse(mock_client.get_role_credentials.called)
 
+    def test_expired_legacy_token_with_datetime_expiration(self):
+        # SSOTokenLoader accepts a datetime expiresAt from an in-memory cache.
+        self.access_token['expiresAt'] = datetime(
+            2018, 10, 18, 22, 26, 40, tzinfo=tzutc()
+        )
+        self.mock_time_fetcher.return_value = datetime(
+            2018, 10, 19, 12, 26, 40, tzinfo=tzutc()
+        )
+        with self.assertRaises(botocore.exceptions.UnauthorizedSSOTokenError):
+            self.fetcher.fetch_credentials()
+
     @mock.patch('botocore.credentials.register_feature_ids')
     def test_feature_ids_registered_during_get_credentials(
         self, mock_register
