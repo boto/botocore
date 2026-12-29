@@ -1,0 +1,5 @@
+{
+  "type": "enhancement",
+  "category": "ParamValidator",
+  "description": "Reduce the per-value overhead of parameter validation."
+}
