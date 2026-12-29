@@ -106,7 +106,7 @@ import logging
 import os
 
 from botocore import BOTOCORE_ROOT
-from botocore.compat import HAS_GZIP, OrderedDict, json
+from botocore.compat import HAS_GZIP, json
 from botocore.exceptions import DataNotFoundError, UnknownServiceError
 from botocore.utils import deep_merge
 
@@ -179,7 +179,7 @@ class JSONFileLoader:
             payload = fp.read().decode('utf-8')
 
         logger.debug("Loading JSON file: %s", full_path)
-        return json.loads(payload, object_pairs_hook=OrderedDict)
+        return json.loads(payload)
 
     def load_file(self, file_path):
         """Attempt to load the file path.
