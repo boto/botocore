@@ -543,7 +543,7 @@ class IMDSFetcher:
                     raise
         return None
 
-    def _get_request(self, url_path, retry_func, token=None):
+    def _get_request(self, url_path, retry_func, token=None, headers=None):
         """Make a get request to the Instance Metadata Service.
 
         :type url_path: str
@@ -558,6 +558,10 @@ class IMDSFetcher:
 
         :type token: str
         :param token: Metadata token to send along with GET requests to IMDS.
+
+        :type headers: dict
+        :param headers: Extra headers to send on every attempt. They can't
+            replace the metadata token or User-Agent headers.
         """
         self._assert_enabled()
         if not token:
@@ -565,7 +569,7 @@ class IMDSFetcher:
         if retry_func is None:
             retry_func = self._default_retry
         url = self._construct_url(url_path)
-        headers = {}
+        headers = dict(headers or {})
         if token is not None:
             headers['x-aws-ec2-metadata-token'] = token
         self._add_user_agent(headers)
@@ -645,6 +649,10 @@ class InstanceMetadataFetcher(IMDSFetcher):
         'Token',
         'Expiration',
     ]
+    # Asks IMDS to add AccountId to the credentials document. Sent only on
+    # the credentials GET, never on the token PUT or the role name lookup.
+    # IMDS that doesn't support it ignores the header.
+    _EXTENDED_CREDENTIALS_HEADERS = {'X-amzn-extended': '1'}
 
     def retrieve_iam_role_credentials(self):
         # Extends expiry so callers using this fetcher directly keep static
@@ -669,6 +677,7 @@ class InstanceMetadataFetcher(IMDSFetcher):
                     'secret_key': credentials['SecretAccessKey'],
                     'token': credentials['Token'],
                     'expiry_time': credentials['Expiration'],
+                    'account_id': credentials.get('AccountId'),
                 }
                 return credentials
             else:
@@ -725,6 +734,7 @@ class InstanceMetadataFetcher(IMDSFetcher):
             url_path=self._URL_PATH + role_name,
             retry_func=self._needs_retry_for_credentials,
             token=token,
+            headers=self._EXTENDED_CREDENTIALS_HEADERS,
         )
         return json.loads(r.text)
 
