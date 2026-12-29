@@ -4012,3 +4012,18 @@ class TestJSONFileCacheAtomicWrites(unittest.TestCase):
         self.assertEqual(
             len(temp_files), 0, f'Temp files not cleaned: {temp_files}'
         )
+
+    def test_utf8_roundtrip(self):
+        """Test JSONFileCache reads and writes UTF-8 JSON reliably."""
+        cache = JSONFileCache(
+            working_dir=self.temp_dir,
+            dumps_func=lambda obj: json.dumps(obj, ensure_ascii=False),
+        )
+        expected = {'note': 'café — 日本語'}
+        cache['utf8_key'] = expected
+
+        cache_path = os.path.join(self.temp_dir, 'utf8_key.json')
+        with open(cache_path, 'r', encoding='utf-8') as f:
+            raw_data = f.read()
+        self.assertIn('café', raw_data)
+        self.assertEqual(cache['utf8_key'], expected)
