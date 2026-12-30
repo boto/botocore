@@ -69,7 +69,10 @@ class Config:
     :param proxies: A dictionary of proxy servers to use by protocol or
         endpoint, e.g.:
         ``{'http': 'foo.bar:3128', 'http://hostname': 'foo.bar:4012'}``.
-        The proxies are used on each request.
+        The proxies are used on each request. They are not used for
+        requests to the instance metadata service, which only reads proxy
+        settings from environment variables. To skip the proxy for it, add
+        ``169.254.169.254`` and ``[fd00:ec2::254]`` to ``NO_PROXY``.
 
     :type proxies_config: dict
     :param proxies_config: A dictionary of additional proxy configurations.
