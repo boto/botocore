@@ -12,7 +12,9 @@
 # language governing permissions and limitations under the License.
 import copy
 import datetime
+import hashlib
 import io
+import ntpath
 import operator
 import os
 import shutil
@@ -4077,3 +4079,86 @@ class TestJSONFileCacheAtomicWrites(unittest.TestCase):
         self.assertEqual(
             len(temp_files), 0, f'Temp files not cleaned: {temp_files}'
         )
+
+
+class TestJSONFileCacheKeyValidation(unittest.TestCase):
+    def setUp(self):
+        self.base_dir = tempfile.mkdtemp()
+        self.working_dir = os.path.join(self.base_dir, 'cache_root')
+        os.makedirs(self.working_dir)
+        self.cache = JSONFileCache(working_dir=self.working_dir)
+        self.outside_path = os.path.join(self.base_dir, 'outside.json')
+        with open(self.outside_path, 'w') as f:
+            f.write('{"original": true}')
+
+    def tearDown(self):
+        shutil.rmtree(self.base_dir, ignore_errors=True)
+
+    def assert_outside_file_unchanged(self):
+        with open(self.outside_path) as f:
+            self.assertEqual(f.read(), '{"original": true}')
+
+    def test_rejects_parent_dir_key_on_set(self):
+        with self.assertRaises(ValueError):
+            self.cache[os.path.join('..', 'outside')] = {'original': False}
+        self.assert_outside_file_unchanged()
+        self.assertEqual(
+            sorted(os.listdir(self.base_dir)), ['cache_root', 'outside.json']
+        )
+        self.assertEqual(os.listdir(self.working_dir), [])
+
+    def test_rejects_absolute_key_on_set(self):
+        abs_key = os.path.join(self.base_dir, 'abs')
+        with self.assertRaises(ValueError):
+            self.cache[abs_key] = {'created': True}
+        self.assertFalse(os.path.exists(abs_key + '.json'))
+        self.assertEqual(os.listdir(self.working_dir), [])
+
+    def test_rejects_key_with_separator_even_if_subdir_exists(self):
+        os.makedirs(os.path.join(self.working_dir, 'sub'))
+        with self.assertRaises(ValueError):
+            self.cache['sub' + os.sep + 'x'] = {'a': 'b'}
+        self.assertEqual(os.listdir(os.path.join(self.working_dir, 'sub')), [])
+
+    def test_rejects_windows_separator_and_drive_keys(self):
+        with mock.patch.object(os, 'path', ntpath):
+            for key in ['a\\b', 'a/b', 'C:x', 'C:\\x']:
+                with self.assertRaises(ValueError):
+                    self.cache._convert_cache_key(key)
+
+    def test_rejects_nul_key(self):
+        with self.assertRaises(ValueError):
+            self.cache['a\0b'] = {}
+        self.assertEqual(os.listdir(self.working_dir), [])
+
+    def test_parent_dir_key_on_get_raises_key_error(self):
+        with self.assertRaises(KeyError):
+            self.cache[os.path.join('..', 'outside')]
+
+    def test_parent_dir_key_on_delete_raises_key_error(self):
+        with self.assertRaises(KeyError):
+            del self.cache[os.path.join('..', 'outside')]
+        self.assert_outside_file_unchanged()
+
+    def test_parent_dir_key_not_contained(self):
+        self.assertNotIn(os.path.join('..', 'outside'), self.cache)
+
+    def test_dot_keys_stay_inside_working_dir(self):
+        self.cache['..'] = {'k': 'dotdot'}
+        self.cache['.'] = {'k': 'dot'}
+        self.assertEqual(self.cache['..'], {'k': 'dotdot'})
+        self.assertEqual(self.cache['.'], {'k': 'dot'})
+        self.assertEqual(
+            sorted(os.listdir(self.working_dir)), ['...json', '..json']
+        )
+
+    def test_hex_digest_key_round_trips(self):
+        key = hashlib.sha256(b'session').hexdigest()
+        self.cache[key] = {'token': 'value'}
+        self.assertIn(key, self.cache)
+        self.assertEqual(self.cache[key], {'token': 'value'})
+        self.assertTrue(
+            os.path.isfile(os.path.join(self.working_dir, key + '.json'))
+        )
+        del self.cache[key]
+        self.assertNotIn(key, self.cache)
