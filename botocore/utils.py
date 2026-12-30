@@ -3703,11 +3703,9 @@ class JSONFileCache:
         full_path = os.path.join(self._working_dir, cache_key + '.json')
         return full_path
 
-    def _serialize_if_needed(self, value, iso=False):
+    def _serialize_if_needed(self, value):
         if isinstance(value, _DatetimeClass):
-            if iso:
-                return value.isoformat()
-            return value.strftime('%Y-%m-%dT%H:%M:%S%Z')
+            return value.isoformat()
         return value
 
 

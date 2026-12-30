@@ -25,7 +25,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
-from dateutil.tz import tzlocal, tzutc
+from dateutil.tz import tzlocal, tzoffset, tzutc
 
 import botocore.exceptions
 import botocore.session
@@ -67,6 +67,7 @@ from botocore.utils import (
     InstanceMetadataFetcher,
     SSOTokenLoader,
     datetime2timestamp,
+    parse_timestamp,
 )
 from tests import (
     BaseEnvVar,
@@ -3616,6 +3617,19 @@ class TestJSONCache(unittest.TestCase):
     def test_added_key_can_be_retrieved(self):
         self.cache['mykey'] = {'foo': 'bar'}
         self.assertEqual(self.cache['mykey'], {'foo': 'bar'})
+
+    def test_datetime_keeps_its_offset(self):
+        # A cache directory can be read from another time zone, for
+        # example ~/.aws mounted into a container.
+        expiration = datetime(
+            2026, 6, 25, 13, 53, 10, tzinfo=tzoffset(None, -28800)
+        )
+        self.cache['mykey'] = {'Expiration': expiration}
+        stored = self.cache['mykey']['Expiration']
+        self.assertEqual(parse_timestamp(stored), expiration)
+        self.assertEqual(
+            parse_timestamp(stored).utcoffset(), expiration.utcoffset()
+        )
 
     def test_only_accepts_json_serializable_data(self):
         with self.assertRaises(ValueError):
