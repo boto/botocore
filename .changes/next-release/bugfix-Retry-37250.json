@@ -1,0 +1,5 @@
+{
+  "type": "bugfix",
+  "category": "Retry",
+  "description": "Fixed adaptive retry mode dropping the send rate to the minimum after a throttle that follows an idle period. Fixes `#3951 <https://github.com/boto/botocore/issues/3951>`__"
+}
