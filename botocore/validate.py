@@ -50,20 +50,14 @@ def validate_parameters(params, shape):
 def type_check(valid_types):
     def _create_type_check_guard(func):
         def _on_passes_type_check(self, param, shape, errors, name):
-            if _type_check(param, errors, name):
+            if isinstance(param, valid_types):
                 return func(self, param, shape, errors, name)
-
-        def _type_check(param, errors, name):
-            if not isinstance(param, valid_types):
-                valid_type_names = [str(t) for t in valid_types]
-                errors.report(
-                    name,
-                    'invalid type',
-                    param=param,
-                    valid_types=valid_type_names,
-                )
-                return False
-            return True
+            errors.report(
+                name,
+                'invalid type',
+                param=param,
+                valid_types=[str(t) for t in valid_types],
+            )
 
         return _on_passes_type_check
 
@@ -224,7 +218,7 @@ class ParamValidator:
         return errors
 
     def _check_special_validation_cases(self, shape):
-        if is_json_value_header(shape):
+        if 'jsonvalue' in shape.serialization and is_json_value_header(shape):
             return self._validate_jsonvalue_string
         if shape.type_name == 'structure' and shape.is_document_type:
             return self._validate_document
