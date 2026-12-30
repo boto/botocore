@@ -145,6 +145,55 @@ class TestHandlers(BaseSessionTest):
         handlers.handle_copy_source_param(params)
         self.assertEqual(params['CopySource'], '/foo/bar?versionId=123')
 
+    def test_copy_source_version_id_edge_cases(self):
+        cases = [
+            ('/foo/bar?versionId=', '/foo/bar%3FversionId%3D'),
+            ('/foo/bar?versionId=a b', '/foo/bar%3FversionId%3Da%20b'),
+            ('/foo/b+r?versionId=a\n', '/foo/b%2Br?versionId=a\n'),
+            ('/foo/b+r?versionId=a ', '/foo/b%2Br%3FversionId%3Da%20'),
+            ('/k?versionId=a\n\n', '/k%3FversionId%3Da%0A%0A'),
+            ('/k?versionId=a?versionId=b', '/k?versionId=a?versionId=b'),
+            ('?versionId=x', '?versionId=x'),
+        ]
+        for value, expected in cases:
+            params = {'CopySource': value}
+            handlers.handle_copy_source_param(params)
+            self.assertEqual(params['CopySource'], expected, repr(value))
+
+    def test_find_version_id_suffix_matches_regex(self):
+        values = [
+            '',
+            '\n',
+            '?versionId=',
+            '?versionId=\n',
+            '?versionId=x',
+            '?versionId=x\n',
+            '?versionId=x\n\n',
+            '?versionId=x ',
+            ' ?versionId=x',
+            'a?versionId=b?versionId=c',
+            'a?versionId=b ?versionId=c',
+            'a?versionId=b ?versionId=',
+            'a?versionId=b?versionId=',
+            'a?versionId=?versionId=',
+            'a?versionId=\u3000b',
+            'a?versionId=b\u3000',
+            'a?versionId=b\u0085',
+            'a?versionId=b\u3000?versionId=c',
+            'a?versionId=b\t?versionId=c\n',
+            'a?versionId=b\r\n',
+            '?versionId=x' * 20 + ' ',
+            '?versionId=x' * 20 + ' ?versionId=y',
+            '/foo/bar++baz?notVersion=foo+',
+            '/foo/bar+baz?a=baz+?versionId=a+',
+        ]
+        for value in values:
+            match = handlers.VERSION_ID_SUFFIX.search(value)
+            expected = None if match is None else match.start()
+            self.assertEqual(
+                handlers._find_version_id_suffix(value), expected, repr(value)
+            )
+
     def test_presigned_url_already_present_ec2(self):
         operation_model = mock.Mock()
         operation_model.name = 'CopySnapshot'
