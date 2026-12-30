@@ -476,7 +476,8 @@ class BaseXMLResponseParser(ResponseParser):
         return parsed
 
     def _node_tag(self, node):
-        return self._namespace_re.sub('', node.tag)
+        # ElementTree writes a namespaced tag as "{uri}name".
+        return node.tag.rpartition('}')[2]
 
     def _handle_list(self, shape, node):
         # When we use _build_name_to_xml_node, repeated elements are aggregated
