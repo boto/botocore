@@ -2170,6 +2170,28 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(new_config.region_name, 'us-west-2')
         self.assertEqual(new_config.signature_version, 's3v4')
 
+    def test_merge_copies_nested_option_dicts(self):
+        base = botocore.config.Config(
+            retries={'max_attempts': 3, 'mode': 'standard'},
+            s3={'addressing_style': 'auto'},
+        )
+        override = botocore.config.Config(
+            region_name='us-west-2',
+            proxies={'https': 'https://proxy.example.com:8443'},
+        )
+        merged = base.merge(override)
+        self.assertIsNot(merged.retries, base.retries)
+        self.assertIsNot(merged.s3, base.s3)
+        self.assertIsNot(merged.proxies, override.proxies)
+        merged.retries['max_attempts'] = 10
+        merged.s3['addressing_style'] = 'path'
+        merged.proxies['https'] = 'https://other.example.com:8443'
+        self.assertEqual(base.retries['max_attempts'], 3)
+        self.assertEqual(base.s3['addressing_style'], 'auto')
+        self.assertEqual(
+            override.proxies['https'], 'https://proxy.example.com:8443'
+        )
+
     def test_can_set_retry_max_attempts(self):
         config = botocore.config.Config(retries={'max_attempts': 15})
         self.assertEqual(config.retries['max_attempts'], 15)
