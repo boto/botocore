@@ -309,6 +309,11 @@ class TestStreamWrapper(unittest.TestCase):
         )
         self.assert_lines(stream.iter_lines(), [])
 
+    def test_streaming_line_long_line(self):
+        payload = b'a' * (2 * 1024 * 1024)
+        stream = response.StreamingBody(BytesIO(payload), content_length=len(payload))
+        self.assert_lines(stream.iter_lines(chunk_size=1024), [payload])
+
     def test_streaming_body_as_context_manager(self):
         body = BytesIO(b'1234567890')
         with response.StreamingBody(body, content_length=10) as stream:
