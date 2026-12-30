@@ -1,0 +1,5 @@
+{
+  "type": "enhancement",
+  "category": "Loader",
+  "description": "Load JSON data files into plain dicts instead of OrderedDict, which makes loading service models faster and uses less memory."
+}
