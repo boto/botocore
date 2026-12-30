@@ -3644,6 +3644,8 @@ class JSONFileCache:
     objects.
     The objects are serialized to JSON and stored in a file.  These
     values can be retrieved at a later time.
+    Cache keys must be plain file names. Keys that contain a path
+    separator or are absolute paths are rejected.
     """
 
     CACHE_DIR = os.path.expanduser(os.path.join('~', '.aws', 'boto', 'cache'))
@@ -3658,12 +3660,18 @@ class JSONFileCache:
         return json.dumps(obj, default=self._serialize_if_needed)
 
     def __contains__(self, cache_key):
-        actual_key = self._convert_cache_key(cache_key)
+        try:
+            actual_key = self._convert_cache_key(cache_key)
+        except ValueError:
+            return False
         return os.path.isfile(actual_key)
 
     def __getitem__(self, cache_key):
         """Retrieve value from a cache key."""
-        actual_key = self._convert_cache_key(cache_key)
+        try:
+            actual_key = self._convert_cache_key(cache_key)
+        except ValueError:
+            raise KeyError(cache_key)
         try:
             with open(actual_key) as f:
                 return json.load(f)
@@ -3671,7 +3679,10 @@ class JSONFileCache:
             raise KeyError(cache_key)
 
     def __delitem__(self, cache_key):
-        actual_key = self._convert_cache_key(cache_key)
+        try:
+            actual_key = self._convert_cache_key(cache_key)
+        except ValueError:
+            raise KeyError(cache_key)
         try:
             key_path = Path(actual_key)
             key_path.unlink()
@@ -3700,8 +3711,12 @@ class JSONFileCache:
         os.replace(temp_path, full_key)
 
     def _convert_cache_key(self, cache_key):
-        full_path = os.path.join(self._working_dir, cache_key + '.json')
-        return full_path
+        filename = cache_key + '.json'
+        # basename strips any directory part, including separators,
+        # absolute roots and (on Windows) drive prefixes.
+        if '\0' in filename or os.path.basename(filename) != filename:
+            raise ValueError(f"Invalid cache key: {cache_key!r}")
+        return os.path.join(self._working_dir, filename)
 
     def _serialize_if_needed(self, value, iso=False):
         if isinstance(value, _DatetimeClass):
