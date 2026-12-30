@@ -1,0 +1,5 @@
+{
+  "type": "bugfix",
+  "category": "SSO",
+  "description": "Fix a TypeError on the second SSO token refresh when the SSO token cache is an in-memory mapping."
+}

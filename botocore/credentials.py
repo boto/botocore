@@ -26,7 +26,6 @@ from collections import namedtuple
 from copy import deepcopy
 from hashlib import sha1, sha256
 
-import dateutil.parser
 from dateutil.parser import parse
 from dateutil.tz import tzlocal, tzutc
 
@@ -2867,7 +2866,7 @@ class SSOCredentialFetcher(CachedCredentialFetcher):
             # raise an UnauthorizedSSOTokenError if the loaded legacy token
             # is expired to save a call to GetRoleCredentials with an
             # expired token.
-            expiration = dateutil.parser.parse(token_dict['expiresAt'])
+            expiration = _parse_if_needed(token_dict['expiresAt'])
             remaining = total_seconds(expiration - self._time_fetcher())
             if remaining <= 0:
                 logger.info(
