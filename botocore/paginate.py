@@ -277,7 +277,7 @@ class PageIterator:
                 # to index into the retrieved page.
                 if self._starting_token is not None:
                     starting_truncation = self._handle_first_request(
-                        parsed, primary_result_key, starting_truncation
+                        parsed, primary_result_key
                     )
                 first_request = False
                 self._record_non_aggregate_key_values(parsed)
@@ -391,12 +391,11 @@ class PageIterator:
             elif name in op_kwargs:
                 del op_kwargs[name]
 
-    def _handle_first_request(
-        self, parsed, primary_result_key, starting_truncation
-    ):
+    def _handle_first_request(self, parsed, primary_result_key):
         # If the payload is an array or string, we need to slice into it
         # and only return the truncated amount.
-        starting_truncation = self._parse_starting_token()[1]
+        _, index = self._parse_starting_token()
+        starting_truncation = 0 if index is None else index
         all_data = primary_result_key.search(parsed)
         if isinstance(all_data, (list, str)):
             data = all_data[starting_truncation:]
@@ -405,7 +404,7 @@ class PageIterator:
         set_value_from_jmespath(parsed, primary_result_key.expression, data)
         # We also need to truncate any secondary result keys if the page was
         # partially returned with the previous response.
-        if starting_truncation > 0:
+        if index is not None:
             for token in self.result_keys:
                 if token == primary_result_key:
                     continue
@@ -539,10 +538,7 @@ class PageIterator:
         next_token = self._starting_token
         try:
             next_token = self._token_decoder.decode(next_token)
-            index = 0
-            if 'boto_truncate_amount' in next_token:
-                index = next_token.get('boto_truncate_amount')
-                del next_token['boto_truncate_amount']
+            index = next_token.pop('boto_truncate_amount', None)
         except (ValueError, TypeError):
             next_token, index = self._parse_starting_token_deprecated()
         return self._filter_starting_token_keys(next_token), index
@@ -578,7 +574,7 @@ class PageIterator:
 
         parts = self._starting_token.split('___')
         next_token = []
-        index = 0
+        index = None
         if len(parts) == len(self._input_token) + 1:
             try:
                 index = int(parts.pop())

@@ -1257,6 +1257,51 @@ class TestMultipleResultKeys(unittest.TestCase):
             },
         )
 
+    def test_resume_after_max_items_zero_clears_secondary_keys(self):
+        response = {"Users": ["User1"], "Groups": ["Group1"]}
+        self.method.side_effect = [response.copy(), response.copy()]
+        first = self.paginator.paginate(
+            PaginationConfig={'MaxItems': 0}
+        ).build_full_result()
+        self.assertEqual(
+            first,
+            {
+                'Users': [],
+                'Groups': ['Group1'],
+                'NextToken': encode_token(
+                    {'Marker': None, 'boto_truncate_amount': 0}
+                ),
+            },
+        )
+
+        resumed = self.paginator.paginate(
+            PaginationConfig={'StartingToken': first['NextToken']}
+        ).build_full_result()
+
+        self.assertEqual(resumed, {'Users': ['User1'], 'Groups': []})
+
+    def test_resume_with_deprecated_token_secondary_keys(self):
+        for token, marker, groups in (
+            ('m0___0', 'm0', []),
+            ('m0', 'm0', ['Group1']),
+            ('m0___opaque', 'm0___opaque', ['Group1']),
+        ):
+            with self.subTest(token=token):
+                self.method.return_value = {
+                    'Users': ['User1'],
+                    'Groups': ['Group1'],
+                }
+                resumed = self.paginator.paginate(
+                    PaginationConfig={'StartingToken': token}
+                ).build_full_result()
+
+                self.assertEqual(
+                    resumed, {'Users': ['User1'], 'Groups': groups}
+                )
+                self.assertEqual(
+                    self.method.call_args, mock.call(Marker=marker)
+                )
+
     def test_resume_mid_page_clears_secondary_keys(self):
         paginator = Paginator(
             self.method,
