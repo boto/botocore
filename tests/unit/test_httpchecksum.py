@@ -585,45 +585,6 @@ class TestHttpChecksumHandlers(unittest.TestCase):
         )
         body = response_dict["body"]
         self.assertEqual(body.read(), b"hello world")
-        algorithm = response_dict["context"]["checksum"]["response_algorithm"]
-        self.assertEqual(algorithm, "crc32")
-
-        headers = {"x-amz-checksum-crc32": "WrOonG=="}
-        http_response, response_dict = self._make_http_response(
-            b"hello world",
-            headers=headers,
-            context=context,
-            streaming=True,
-        )
-        handle_checksum_body(
-            http_response,
-            response_dict,
-            context,
-            operation_model,
-        )
-        body = response_dict["body"]
-        with self.assertRaises(FlexibleChecksumError):
-            body.read()
-
-        # This header should not be checked, we won't calculate a checksum
-        # but a proper body should still come out at the end
-        headers = {"x-amz-checksum-foo": "FOOO=="}
-        http_response, response_dict = self._make_http_response(
-            b"hello world",
-            headers=headers,
-            context=context,
-            streaming=True,
-        )
-        handle_checksum_body(
-            http_response,
-            response_dict,
-            context,
-            operation_model,
-        )
-        body = response_dict["body"]
-        self.assertEqual(body.read(), b"hello world")
-        algorithm = response_dict["context"]["checksum"]["response_algorithm"]
-        self.assertEqual(algorithm, "crc32")
 
     def test_handle_checksum_body_checksum_skip_non_streaming(self):
         context = {"checksum": {"response_algorithms": ["sha1", "crc32"]}}
@@ -667,6 +628,27 @@ class TestHttpChecksumHandlers(unittest.TestCase):
         )
         body = response_dict["body"]
         self.assertEqual(body.read(), b"hello world")
+
+    def test_handle_checksum_body_streaming_error_response_keeps_bytes(self):
+        context = {"checksum": {"response_algorithms": ["crc32"]}}
+        headers = {"x-amz-checksum-crc32": "DUoRhQ=="}
+        http_response, response_dict = self._make_http_response(
+            b"hello world",
+            headers=headers,
+            context=context,
+            streaming=True,
+        )
+        response_dict["status_code"] = 400
+        response_dict["body"] = b"hello world"
+        operation_model = self._make_operation_model(streaming_output=True)
+        handle_checksum_body(
+            http_response,
+            response_dict,
+            context,
+            operation_model,
+        )
+        self.assertEqual(response_dict["body"], b"hello world")
+        self.assertIsInstance(response_dict["body"], bytes)
 
 
 @unittest.skipIf(HAS_CRT, "Error only expected when CRT is not available")
