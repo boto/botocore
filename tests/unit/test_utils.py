@@ -2965,6 +2965,7 @@ class TestInstanceMetadataFetcher(unittest.TestCase):
             'token': self._creds['Token'],
             'expiry_time': self._creds['Expiration'],
             'role_name': self._role_name,
+            'account_id': None,
         }
 
     def tearDown(self):
@@ -3436,6 +3437,7 @@ class TestInstanceMetadataFetcher(unittest.TestCase):
             'token': creds['Token'],
             'expiry_time': creds['Expiration'],
             'role_name': self._role_name,
+            'account_id': creds.get('AccountId'),
         }
 
     def _add_default_imds_response(self, status_code=200, creds=''):
@@ -3579,6 +3581,69 @@ class TestInstanceMetadataFetcher(unittest.TestCase):
         fetcher = InstanceMetadataFetcher()
         result = fetcher._retrieve_iam_role_credentials()
         assert result == expected_data
+
+    def _extended_header(self, call):
+        return call[0][0].headers.get('X-amzn-extended')
+
+    def test_extended_header_sent_only_on_credentials_request(self):
+        self.add_default_imds_responses()
+        InstanceMetadataFetcher().retrieve_iam_role_credentials()
+
+        token_put, role_get, credentials_get = self._send.call_args_list
+        self.assertIsNone(self._extended_header(token_put))
+        self.assertIsNone(self._extended_header(role_get))
+        self.assertEqual(self._extended_header(credentials_get), '1')
+
+    def test_extended_header_sent_on_retried_credentials_request(self):
+        self.add_get_token_imds_response(token='token')
+        self.add_get_role_name_imds_response()
+        self.add_imds_response(status_code=500, body=b'')
+        self.add_get_credentials_imds_response()
+        InstanceMetadataFetcher(num_attempts=2).retrieve_iam_role_credentials()
+
+        credentials_gets = self._send.call_args_list[2:]
+        self.assertEqual(len(credentials_gets), 2)
+        for call in credentials_gets:
+            self.assertEqual(self._extended_header(call), '1')
+
+    def test_extended_header_sent_without_token(self):
+        self.add_metadata_token_not_supported_response()
+        self.add_get_role_name_imds_response()
+        self.add_get_credentials_imds_response()
+        InstanceMetadataFetcher().retrieve_iam_role_credentials()
+
+        credentials_get = self._send.call_args_list[2]
+        self.assertNotIn(
+            'x-aws-ec2-metadata-token', credentials_get[0][0].headers
+        )
+        self.assertEqual(self._extended_header(credentials_get), '1')
+
+    def test_returns_credentials_with_account_id(self):
+        self.add_get_token_imds_response(token='token')
+        self.add_get_role_name_imds_response()
+        self.add_get_credentials_imds_response(
+            {
+                **self._creds,
+                'UnexpectedElement1': {'Name': 'ignore-me-1'},
+                'AccountId': '123456789012',
+            }
+        )
+        result = InstanceMetadataFetcher().retrieve_iam_role_credentials()
+
+        self.assertEqual(
+            result, {**self._expected_creds, 'account_id': '123456789012'}
+        )
+
+    def test_returns_credentials_when_account_id_is_unavailable(self):
+        self.add_get_token_imds_response(token='token')
+        self.add_get_role_name_imds_response()
+        self.add_get_credentials_imds_response(
+            {**self._creds, 'UnexpectedElement4': {'Name': 'ignore-me-4'}}
+        )
+        result = InstanceMetadataFetcher().retrieve_iam_role_credentials()
+
+        self.assertEqual(result, self._expected_creds)
+        self.assertIsNone(result['account_id'])
 
 
 class TestIMDSRegionProvider(unittest.TestCase):

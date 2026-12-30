@@ -2173,6 +2173,41 @@ class TestInstanceMetadataProvider(BaseEnvVar):
         self.assertEqual(creds.token, 'c')
         self.assertEqual(creds.method, 'iam-role')
 
+    def test_load_account_id_from_instance_metadata(self):
+        timestamp = (datetime.now(tzlocal()) + timedelta(hours=24)).isoformat()
+        fetcher = mock.Mock()
+        fetcher.retrieve_iam_role_credentials.return_value = {
+            **self._expired_imds_metadata(),
+            'expiry_time': timestamp,
+            'account_id': '123456789012',
+        }
+        creds = credentials.InstanceMetadataProvider(
+            iam_role_fetcher=fetcher
+        ).load()
+        self.assertEqual(creds.account_id, '123456789012')
+
+    def test_refresh_updates_account_id(self):
+        timestamp = (datetime.now(tzlocal()) + timedelta(hours=24)).isoformat()
+        refreshed = {
+            **self._expired_imds_metadata(),
+            'expiry_time': timestamp,
+            'account_id': '210987654321',
+        }
+        fetcher = InstanceMetadataFetcher()
+        with mock.patch.object(
+            fetcher,
+            '_retrieve_iam_role_credentials',
+            side_effect=[
+                {**self._expired_imds_metadata(), 'account_id': None},
+                refreshed,
+            ],
+        ):
+            creds = credentials.InstanceMetadataProvider(
+                iam_role_fetcher=fetcher
+            ).load()
+            frozen = creds.get_frozen_credentials()
+        self.assertEqual(frozen.account_id, '210987654321')
+
     def test_no_role_creds_exist(self):
         fetcher = mock.Mock()
         fetcher.retrieve_iam_role_credentials.return_value = {}
