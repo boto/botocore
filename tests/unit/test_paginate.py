@@ -1761,6 +1761,17 @@ class TestStringPageSize(unittest.TestCase):
         list(self.paginator.paginate(PaginationConfig={'PageSize': '1'}))
         self.method.assert_called_with(MaxItems='1')
 
+    def test_cycling_next_token_raises_pagination_error(self):
+        self.method.side_effect = [
+            {'Stuff': ['a'], 'NextToken': 'token_a'},
+            {'Stuff': ['b'], 'NextToken': 'token_b'},
+            {'Stuff': ['c'], 'NextToken': 'token_a'},
+        ]
+        with self.assertRaisesRegex(
+            PaginationError, 'The same next token was received twice'
+        ):
+            list(self.paginator.paginate())
+
 
 if __name__ == '__main__':
     unittest.main()
