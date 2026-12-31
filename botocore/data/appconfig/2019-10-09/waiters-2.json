@@ -10,19 +10,19 @@
           "state": "success",
           "matcher": "path",
           "argument": "State",
-          "expected": "ReadyForDeployment"
+          "expected": "READY_FOR_DEPLOYMENT"
         },
         {
           "state": "failure",
           "matcher": "path",
           "argument": "State",
-          "expected": "RolledBack"
+          "expected": "ROLLED_BACK"
         },
         {
           "state": "failure",
           "matcher": "path",
           "argument": "State",
-          "expected": "Reverted"
+          "expected": "REVERTED"
         }
       ]
     },
