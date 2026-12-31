@@ -14,7 +14,9 @@ class Clock:
         time.sleep(amount)
 
     def current_time(self):
-        return time.time()
+        # The rate limiter only subtracts one reading from another, so it
+        # needs a clock that setting the system clock cannot move back.
+        return time.monotonic()
 
 
 class TokenBucket:
