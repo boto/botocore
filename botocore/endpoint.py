@@ -421,7 +421,10 @@ class EndpointCreator:
         if not is_valid_endpoint_url(
             endpoint_url
         ) and not is_valid_ipv6_endpoint_url(endpoint_url):
-            raise ValueError(f"Invalid endpoint: {endpoint_url}")
+            message = f"Invalid endpoint: {endpoint_url}"
+            if '://' not in endpoint_url:
+                message += ". Include the URL scheme (https:// or http://)."
+            raise ValueError(message)
 
         if proxies is None:
             proxies = self._get_proxies(endpoint_url)
