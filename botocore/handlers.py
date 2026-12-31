@@ -103,7 +103,11 @@ VALID_S3_ARN = re.compile('|'.join([_ACCESSPOINT_ARN, _OUTPOST_ARN]))
 # signing names used for the services s3 and s3-control, for example in
 # botocore/data/s3/2006-03-01/endpoints-rule-set-1.json
 S3_SIGNING_NAMES = ('s3', 's3-outposts', 's3-object-lambda', 's3express')
+# Kept for backwards compatibility. Suffix detection now uses
+# _find_version_id_suffix, which gives the same result in linear time.
 VERSION_ID_SUFFIX = re.compile(r'\?versionId=[^\s]+$')
+_VERSION_ID_PREFIX = '?versionId='
+_NON_WHITESPACE_RUN = re.compile(r'[^\s]*')
 
 
 def handle_service_name_alias(service_name, **kwargs):
@@ -497,12 +501,24 @@ def _quote_source_header_from_dict(source_dict):
     return final
 
 
+def _find_version_id_suffix(value):
+    # Linear-time equivalent of VERSION_ID_SUFFIX.search(value).start().
+    # Like `$`, it ignores a single trailing newline.
+    end = len(value) - 1 if value.endswith('\n') else len(value)
+    body = value[:end]
+    tail_start = end - _NON_WHITESPACE_RUN.match(body[::-1]).end()
+    start = body.find(_VERSION_ID_PREFIX, tail_start)
+    if start == -1 or start + len(_VERSION_ID_PREFIX) >= end:
+        return None
+    return start
+
+
 def _quote_source_header(value):
-    result = VERSION_ID_SUFFIX.search(value)
-    if result is None:
+    start = _find_version_id_suffix(value)
+    if start is None:
         return percent_encode(value, safe=SAFE_CHARS + '/')
     else:
-        first, version_id = value[: result.start()], value[result.start() :]
+        first, version_id = value[:start], value[start:]
         return percent_encode(first, safe=SAFE_CHARS + '/') + version_id
 
 

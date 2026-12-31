@@ -1,0 +1,5 @@
+{
+  "type": "bugfix",
+  "category": "s3",
+  "description": "Fix super-linear regex backtracking when parsing versionId from string CopySource"
+}
