@@ -554,6 +554,8 @@ def test_endpoint_reevaluates_result(endpoint_provider, monkeypatch):
         ("my.great.bucket.aws.com", True),
         ("mY.GREAT.bucket.aws.com", False),
         ("192.168.1.1", False),
+        ("a" * 31 + "." + "b" * 31, True),
+        ("a" * 32 + "." + "b" * 31, False),
     ],
 )
 def test_aws_is_virtual_hostable_s3_bucket_allow_subdomains(

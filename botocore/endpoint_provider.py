@@ -397,6 +397,7 @@ class RuleSetStandardLibrary:
         if (
             value is None
             or len(value) < 3
+            or len(value) > 63
             or value.lower() != value
             or IPV4_RE.match(value) is not None
         ):
