@@ -1,0 +1,5 @@
+{
+  "type": "bugfix",
+  "category": "configprovider",
+  "description": "Fix ``s3`` and ``proxies_config`` settings resolved for one client leaking into other clients created from the same session."
+}
