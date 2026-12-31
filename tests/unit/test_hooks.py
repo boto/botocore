@@ -17,6 +17,7 @@ from functools import partial
 from botocore.hooks import (
     EventAliaser,
     HierarchicalEmitter,
+    _PrefixTrie,
     first_non_none_response,
 )
 from tests import unittest
@@ -682,6 +683,107 @@ class TestWildcardHandlers(unittest.TestCase):
         self.assertEqual(
             copied.emit_until_response('a.b', b='return-val')[1], 'return-val'
         )
+
+
+class TestPrefixTrieRemoveItem(unittest.TestCase):
+    def setUp(self):
+        self.trie = _PrefixTrie()
+
+    def handler(self, **kwargs):
+        pass
+
+    def other_handler(self, **kwargs):
+        pass
+
+    def test_removing_last_value_prunes_the_key(self):
+        self.trie.append_item('foo.bar.baz', self.handler)
+        self.trie.remove_item('foo.bar.baz', self.handler)
+        self.assertEqual(self.trie._root['children'], {})
+
+    def test_removing_last_value_of_wildcard_key_prunes_the_key(self):
+        self.trie.append_item('foo.*.*.baz', self.handler)
+        self.trie.remove_item('foo.*.*.baz', self.handler)
+        self.assertEqual(self.trie._root['children'], {})
+
+    def test_pruning_keeps_parent_that_has_values(self):
+        self.trie.append_item('foo.bar', self.handler)
+        self.trie.append_item('foo.bar.baz', self.handler)
+        self.trie.remove_item('foo.bar.baz', self.handler)
+        foo = self.trie._root['children']['foo']
+        bar = foo['children']['bar']
+        self.assertEqual(bar['children'], {})
+        self.assertEqual(
+            list(self.trie.prefix_search('foo.bar.baz')), [self.handler]
+        )
+
+        self.trie.remove_item('foo.bar', self.handler)
+        self.assertEqual(self.trie._root['children'], {})
+
+    def test_pruning_keeps_sibling_keys(self):
+        self.trie.append_item('foo.bar', self.handler)
+        self.trie.append_item('foo.baz', self.handler)
+        self.trie.remove_item('foo.bar', self.handler)
+        foo = self.trie._root['children']['foo']
+        self.assertEqual(list(foo['children']), ['baz'])
+
+    def test_key_with_remaining_values_is_kept(self):
+        self.trie.append_item('foo.bar', self.handler, section=0)
+        self.trie.append_item('foo.bar', self.other_handler, section=2)
+        self.trie.remove_item('foo.bar', self.handler)
+        self.assertEqual(
+            list(self.trie.prefix_search('foo.bar')), [self.other_handler]
+        )
+
+    def test_remove_value_not_associated_with_key_raises(self):
+        self.trie.append_item('foo.bar', self.handler)
+        with self.assertRaises(ValueError):
+            self.trie.remove_item('foo.bar', self.other_handler)
+        self.assertEqual(
+            list(self.trie.prefix_search('foo.bar')), [self.handler]
+        )
+
+    def test_remove_from_key_without_values_raises_value_error(self):
+        # 'foo.bar' exists only as a path to 'foo.bar.baz'.
+        self.trie.append_item('foo.bar.baz', self.handler)
+        with self.assertRaises(ValueError):
+            self.trie.remove_item('foo.bar', self.handler)
+        self.assertEqual(
+            list(self.trie.prefix_search('foo.bar.baz')), [self.handler]
+        )
+
+    def test_remove_from_missing_key_raises_value_error(self):
+        with self.assertRaises(ValueError):
+            self.trie.remove_item('foo.bar', self.handler)
+
+
+class TestEmitterUnregisterCleanup(unittest.TestCase):
+    def setUp(self):
+        self.emitter = HierarchicalEmitter()
+        self.hook_calls = []
+
+    def hook(self, **kwargs):
+        self.hook_calls.append(kwargs['event_name'])
+
+    def test_register_unregister_cycles_do_not_grow_the_trie(self):
+        for i in range(100):
+            self.emitter.register(f'after-call.svc.Op{i}', self.hook)
+            self.emitter.unregister(f'after-call.svc.Op{i}', self.hook)
+        self.assertEqual(self.emitter._handlers._root['children'], {})
+
+    def test_unregister_from_event_prefix_without_handlers(self):
+        self.emitter.register('before-call.s3.PutObject', self.hook)
+        # No handler is registered on 'before-call.s3' itself, so this
+        # unregister is a no-op, like unregistering an unknown event.
+        self.emitter.unregister('before-call.s3', self.hook)
+        self.emitter.emit('before-call.s3.PutObject')
+        self.assertEqual(self.hook_calls, ['before-call.s3.PutObject'])
+
+    def test_can_register_again_after_key_is_pruned(self):
+        self.emitter.register('foo.bar', self.hook)
+        self.emitter.unregister('foo.bar', self.hook)
+        self.emitter.register('foo.bar', self.hook)
+        self.emitter.emit('foo.bar')
+        self.assertEqual(self.hook_calls, ['foo.bar'])
 
 
 if __name__ == '__main__':

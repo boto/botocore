@@ -619,14 +619,10 @@ class _PrefixTrie:
             if next_node is not None:
                 self._remove_item(next_node, key_parts, value, index + 1)
                 if index == len(key_parts) - 1:
-                    node_list = next_node['values']
-                    if value in node_list.first:
-                        node_list.first.remove(value)
-                    elif value in node_list.middle:
-                        node_list.middle.remove(value)
-                    elif value in node_list.last:
-                        node_list.last.remove(value)
-                if not next_node['children'] and not next_node['values']:
+                    self._remove_value(next_node, key_parts, value)
+                if not next_node['children'] and not self._has_values(
+                    next_node
+                ):
                     # Then this is a leaf node with no values so
                     # we can just delete this link from the parent node.
                     # This makes subsequent search faster in the case
@@ -634,6 +630,25 @@ class _PrefixTrie:
                     del current_node['children'][key_parts[index]]
             else:
                 raise ValueError(f"key is not in trie: {'.'.join(key_parts)}")
+
+    def _remove_value(self, node, key_parts, value):
+        # A node's values are None until the first item is added to its
+        # key, for example when the key is only a prefix of other keys.
+        node_list = node['values']
+        if node_list is not None:
+            for section in node_list:
+                if value in section:
+                    section.remove(value)
+                    return
+        raise ValueError(
+            f"value is not associated with key: {'.'.join(key_parts)}"
+        )
+
+    def _has_values(self, node):
+        # A NodeList is a tuple of three lists, so it is truthy even when
+        # all three lists are empty. Check the lists themselves.
+        node_list = node['values']
+        return node_list is not None and any(node_list)
 
     def __copy__(self):
         # The fact that we're using a nested dict under the covers

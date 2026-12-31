@@ -1,0 +1,5 @@
+{
+  "type": "bugfix",
+  "category": "hooks",
+  "description": "Remove an event name from a client's handler registry once its last handler is unregistered, so registering and unregistering handlers on many event names no longer grows memory (fixes #3915). Unregistering a handler from an event name that only prefixes registered event names is now a no-op instead of raising ``AttributeError``."
+}
