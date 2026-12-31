@@ -208,6 +208,7 @@ class AwsChunkedWrapper:
         chunk_size=None,
     ):
         self._raw = raw
+        self._initial_position = self._get_initial_position(raw)
         self._checksum_name = checksum_name
         self._checksum_cls = checksum_cls
         self._reset()
@@ -215,6 +216,14 @@ class AwsChunkedWrapper:
         if chunk_size is None:
             chunk_size = self._DEFAULT_CHUNK_SIZE
         self._chunk_size = chunk_size
+
+    @staticmethod
+    def _get_initial_position(raw):
+        try:
+            position = raw.tell()
+        except Exception:
+            return 0
+        return position if isinstance(position, int) else 0
 
     def _reset(self):
         self._remaining = b""
@@ -229,7 +238,7 @@ class AwsChunkedWrapper:
                 error_msg="Can only seek to start of stream"
             )
         self._reset()
-        self._raw.seek(0)
+        self._raw.seek(self._initial_position)
 
     def read(self, size=None):
         # Normalize "read all" size values to None

@@ -814,6 +814,16 @@ class TestAwsChunkedWrapper(unittest.TestCase):
         self.assertEqual(first_read, second_read)
         self.assertIn(b"checksum:DUoRhQ==", first_read)
 
+    def test_wrapper_seek_returns_to_initial_position(self):
+        body = BytesIO(b"XXhello")
+        body.seek(2)
+        wrapper = AwsChunkedWrapper(body, checksum_cls=Crc32Checksum)
+        first_read = wrapper.read()
+        wrapper.seek(0)
+        self.assertEqual(body.tell(), 2)
+        self.assertEqual(wrapper.read(), first_read)
+        self.assertTrue(first_read.startswith(b"5\r\nhello\r\n"))
+
     def test_wrapper_can_only_seek_to_start(self):
         wrapper = AwsChunkedWrapper(BytesIO())
         with self.assertRaises(AwsChunkedWrapperError):
