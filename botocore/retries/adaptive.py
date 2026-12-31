@@ -108,6 +108,13 @@ class RateClocker:
         self._last_bucket = math.floor(self._clock.current_time())
         self._time_bucket_scale = 1 / self._TIME_BUCKET_RANGE
         self._count = 0
+        self._last_request_time = None
+        # After an idle gap the bucketed sample divides by the pause.
+        # If sending then resumes as a burst, refresh from the active
+        # window until a normal bucket sample can take over.
+        self._refresh_after_idle = False
+        self._active_window_start = None
+        self._active_window_count = 0
         self._lock = threading.Lock()
 
     def record(self, amount=1):
@@ -117,6 +124,15 @@ class RateClocker:
                 math.floor(t * self._time_bucket_scale)
                 / self._time_bucket_scale
             )
+            if self._last_request_time is None:
+                gap_since_request = None
+                idle_resume = (
+                    bucket - self._last_bucket
+                ) > self._TIME_BUCKET_RANGE
+            else:
+                gap_since_request = t - self._last_request_time
+                idle_resume = gap_since_request > self._TIME_BUCKET_RANGE
+
             self._count += amount
             if bucket > self._last_bucket:
                 current_rate = self._count / float(bucket - self._last_bucket)
@@ -125,6 +141,29 @@ class RateClocker:
                 )
                 self._count = 0
                 self._last_bucket = bucket
+
+            if idle_resume:
+                self._active_window_start = t
+                self._active_window_count = amount
+                self._refresh_after_idle = True
+            elif self._refresh_after_idle:
+                if (
+                    gap_since_request is not None
+                    and gap_since_request < self._TIME_BUCKET_RANGE
+                ):
+                    self._active_window_count += amount
+                    elapsed = t - self._active_window_start
+                    if elapsed > 0:
+                        # Measure only the time requests were sent.
+                        self._measured_rate = (
+                            self._active_window_count / float(elapsed)
+                        )
+                    if elapsed >= self._TIME_BUCKET_RANGE:
+                        self._refresh_after_idle = False
+                else:
+                    self._refresh_after_idle = False
+
+            self._last_request_time = t
             return self._measured_rate
 
     @property

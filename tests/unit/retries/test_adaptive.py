@@ -165,3 +165,93 @@ class TestRateClocker(unittest.TestCase):
         # And our previous bucket will be:
         # 12 * 0.8 + 0.2 * 0
         self.assertEqual(self.rate_measure.measured_rate, 12 * 0.8)
+
+    def test_burst_after_idle_measures_active_send_rate(self):
+        clock = MutableClock(0)
+        rate_measure = adaptive.RateClocker(clock)
+        # Idle past more than one bucket, then send a short burst.
+        clock.timestamp = 11
+        step = 0.001  # 1000 attempts/s
+        for _ in range(300):
+            rate_measure.record()
+            clock.timestamp += step
+        # The first post-idle sample must not keep the rate near zero.
+        self.assertGreater(rate_measure.measured_rate, 500)
+        self.assertLess(rate_measure.measured_rate, 1500)
+
+
+class MutableClock(bucket.Clock):
+    def __init__(self, timestamp):
+        self.timestamp = timestamp
+
+    def sleep(self, amount):
+        self.timestamp += amount
+
+    def current_time(self):
+        return self.timestamp
+
+
+class Detector:
+    def __init__(self):
+        self.throttled = False
+
+    def is_throttling_error(self, **kwargs):
+        return self.throttled
+
+
+class TestAdaptiveRetryAfterIdle(unittest.TestCase):
+    STEP = 0.001  # 1000 attempts/s
+    BURST_SECONDS = 0.3
+
+    def create_limiter(self, clock):
+        detector = Detector()
+        limiter = adaptive.ClientRateLimiter(
+            rate_adjustor=throttling.CubicCalculator(
+                starting_max_rate=0, start_time=clock.current_time()
+            ),
+            rate_clocker=adaptive.RateClocker(clock),
+            token_bucket=bucket.TokenBucket(max_rate=1, clock=clock),
+            throttling_detector=detector,
+            clock=clock,
+        )
+        return limiter, detector
+
+    def send(self, limiter, clock):
+        limiter.on_receiving_response()
+        clock.timestamp += self.STEP
+
+    def run_until_throttle(self, warm_seconds, idle_seconds):
+        clock = MutableClock(1000.0)
+        limiter, detector = self.create_limiter(clock)
+        for _ in range(int(warm_seconds / self.STEP)):
+            self.send(limiter, clock)
+        clock.timestamp += idle_seconds
+        for _ in range(int(self.BURST_SECONDS / self.STEP)):
+            self.send(limiter, clock)
+        measured = limiter._rate_clocker.measured_rate
+        detector.throttled = True
+        limiter.on_receiving_response()
+        return measured, limiter._token_bucket.max_rate
+
+    def test_new_client_idle_then_throttle_does_not_drop_to_min_rate(self):
+        measured, fill_rate = self.run_until_throttle(
+            warm_seconds=0, idle_seconds=11
+        )
+        # Demand is 1000/s, so one throttle should land near 0.7x that
+        # rate rather than the token bucket floor of 0.5/s.
+        self.assertGreater(measured, 500)
+        self.assertGreater(fill_rate, 100)
+        self.assertAlmostEqual(fill_rate, measured * 0.7, delta=50)
+
+    def test_warm_client_idle_then_throttle_matches_busy_client(self):
+        warm_measured, warm_fill = self.run_until_throttle(
+            warm_seconds=2, idle_seconds=0
+        )
+        idle_measured, idle_fill = self.run_until_throttle(
+            warm_seconds=2, idle_seconds=60
+        )
+        self.assertGreater(warm_measured, 500)
+        self.assertAlmostEqual(warm_fill, warm_measured * 0.7, delta=50)
+        self.assertGreater(idle_measured, 500)
+        self.assertAlmostEqual(idle_fill, idle_measured * 0.7, delta=50)
+        self.assertGreater(idle_fill, 100)
