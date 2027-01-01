@@ -1,0 +1,5 @@
+{
+  "type": "enhancement",
+  "category": "``python-dateutil``",
+  "description": "Raise the minimum python-dateutil version to 2.8. Earlier versions fail to parse timestamps on Python 3.10 and later, or reject a lowercase \"z\" UTC designator."
+}
