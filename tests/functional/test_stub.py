@@ -50,6 +50,43 @@ class TestStubber(unittest.TestCase):
         response = self.client.list_objects(Bucket='foo')
         self.assertEqual(response, service_response)
 
+    def test_event_stream_response(self):
+        events = [{'Records': {'Payload': b'row'}}, {'End': {}}]
+        response = {'Payload': events, 'ResponseMetadata': {'foo': 'bar'}}
+        self.stubber.add_response('select_object_content', response)
+        with self.stubber:
+            result = self.client.select_object_content(
+                Bucket='bucket',
+                Key='data.csv',
+                Expression='SELECT * FROM S3Object',
+                ExpressionType='SQL',
+                InputSerialization={'CSV': {}},
+                OutputSerialization={'CSV': {}},
+            )
+        self.assertIs(result['Payload'], events)
+        self.assertEqual(result['ResponseMetadata'], {'foo': 'bar'})
+
+    def test_invalid_event_in_stream_response(self):
+        events = [
+            {'Records': {'Payload': b'row'}},
+            {'Records': {'Payload': 123}},
+        ]
+        with self.assertRaisesRegex(
+            ParamValidationError, r'Payload\[1\]\.Records\.Payload'
+        ):
+            self.stubber.add_response(
+                'select_object_content', {'Payload': events}
+            )
+        self.stubber.assert_no_pending_responses()
+
+    def test_event_stream_validation_does_not_consume_iterators(self):
+        events = iter([{'End': {}}])
+        with self.assertRaises(ParamValidationError):
+            self.stubber.add_response(
+                'select_object_content', {'Payload': events}
+            )
+        self.assertEqual(next(events), {'End': {}})
+
     def test_context_manager_returns_response(self):
         service_response = {'ResponseMetadata': {'foo': 'bar'}}
         self.stubber.add_response('list_objects', service_response)
