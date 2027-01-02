@@ -3665,7 +3665,7 @@ class JSONFileCache:
         """Retrieve value from a cache key."""
         actual_key = self._convert_cache_key(cache_key)
         try:
-            with open(actual_key) as f:
+            with open(actual_key, encoding='utf-8') as f:
                 return json.load(f)
         except (OSError, ValueError):
             raise KeyError(cache_key)
@@ -3692,7 +3692,7 @@ class JSONFileCache:
         temp_fd, temp_path = tempfile.mkstemp(
             dir=self._working_dir, suffix='.tmp'
         )
-        with os.fdopen(temp_fd, 'w') as f:
+        with os.fdopen(temp_fd, 'w', encoding='utf-8') as f:
             f.write(file_content)
             f.flush()
             os.fsync(f.fileno())
