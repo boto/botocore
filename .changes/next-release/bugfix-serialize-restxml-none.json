@@ -1,0 +1,5 @@
+{
+  "type": "bugfix",
+  "category": "Serializer",
+  "description": "Fix ``RestXMLSerializer._serialize_type_structure`` returning early instead of continuing when a structure member value is ``None``"
+}

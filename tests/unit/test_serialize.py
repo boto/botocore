@@ -624,6 +624,65 @@ class TestRestXMLUnicodeSerialization(unittest.TestCase):
             self.fail("RestXML serializer failed to serialize unicode text.")
 
 
+class TestRestXMLStructureNoneMemberSerialization(unittest.TestCase):
+    def setUp(self):
+        self.model = {
+            'metadata': {'protocol': 'rest-xml', 'apiVersion': '2014-01-01'},
+            'documentation': '',
+            'operations': {
+                'TestOperation': {
+                    'name': 'TestOperation',
+                    'http': {
+                        'method': 'POST',
+                        'requestUri': '/',
+                    },
+                    'input': {'shape': 'InputShape'},
+                }
+            },
+            'shapes': {
+                'InputShape': {
+                    'type': 'structure',
+                    'members': {
+                        'Payload': {
+                            'shape': 'PayloadShape',
+                            'locationName': 'Payload',
+                        },
+                    },
+                    'payload': 'Payload',
+                },
+                'PayloadShape': {
+                    'type': 'structure',
+                    'members': {
+                        'First': {'shape': 'StringShape'},
+                        'Second': {'shape': 'StringShape'},
+                        'Attr': {
+                            'shape': 'StringShape',
+                            'xmlAttribute': True,
+                            'locationName': 'attr',
+                        },
+                    },
+                },
+                'StringShape': {
+                    'type': 'string',
+                },
+            },
+        }
+        self.service_model = ServiceModel(self.model)
+
+    def test_none_member_does_not_drop_subsequent_members(self):
+        serializer = serialize.create_serializer(
+            'rest-xml', include_validation=False
+        )
+        request = serializer.serialize_to_request(
+            {'Payload': {'First': None, 'Second': 'bar', 'Attr': 'baz'}},
+            self.service_model.operation_model('TestOperation'),
+        )
+        self.assertEqual(
+            request['body'],
+            b'<Payload attr="baz"><Second>bar</Second></Payload>',
+        )
+
+
 class TestTimestampPrecision(unittest.TestCase):
     def setUp(self):
         self.model = {
